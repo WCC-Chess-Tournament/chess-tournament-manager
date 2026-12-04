@@ -13,7 +13,6 @@ import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
-import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -28,10 +27,12 @@ public class DashboardView {
     private final BorderPane root;
     private final SessionContext session;
     private final Runnable onLogout;
+    private final PlayerRepository playerRepository;
 
-    public DashboardView(SessionContext session, Runnable onLogout) {
+    public DashboardView(SessionContext session, Runnable onLogout, PlayerRepository playerRepository) {
         this.session = session;
         this.onLogout = onLogout;
+        this.playerRepository = playerRepository;
         this.root = new BorderPane();
 
         root.setTop(buildTopBar());
@@ -61,59 +62,14 @@ public class DashboardView {
         TabPane tabPane = new TabPane();
         tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
-        Tab rosterTab = new Tab("Roster Management", buildRosterTab());
+        Tab rosterTab = new Tab("Player Registration",
+                new PlayerRegistrationView(session, playerRepository).getRoot());
         Tab controlTab = new Tab("Tournament Control", buildTournamentControlTab());
         Tab analysisTab = new Tab("Game Review & Analysis", buildAnalysisTab());
         Tab exportTab = new Tab("PGN Exporter", buildExportTab());
 
         tabPane.getTabs().addAll(rosterTab, controlTab, analysisTab, exportTab);
         return tabPane;
-    }
-
-    private VBox buildRosterTab() {
-        TextField nameField = new TextField();
-        nameField.setPromptText("Player Full Name");
-
-        TextField ratingField = new TextField();
-        ratingField.setPromptText("Initial Elo (e.g., 1500)");
-        ratingField.setPrefWidth(150);
-
-        Button addButton = new Button("Add Player");
-        Button importCsvButton = new Button("Import CSV");
-
-        // Restrict roster mutations to ADMINs
-        boolean isAdmin = session.isAdmin();
-        nameField.setDisable(!isAdmin);
-        ratingField.setDisable(!isAdmin);
-        addButton.setDisable(!isAdmin);
-        importCsvButton.setDisable(!isAdmin);
-
-        HBox controls = new HBox(10, nameField, ratingField, addButton, importCsvButton);
-        controls.setAlignment(Pos.CENTER_LEFT);
-
-        TableView<String> rosterTable = new TableView<>();
-        rosterTable.setPlaceholder(new Label("No players loaded yet. Connect PlayerDao to populate."));
-        VBox.setVgrow(rosterTable, Priority.ALWAYS);
-
-        addButton.setOnAction(e -> {
-            // TODO: Validate inputs, call PlayerDao.insert(...), and refresh rosterTable
-            nameField.clear();
-            ratingField.clear();
-        });
-
-        importCsvButton.setOnAction(e -> {
-            FileChooser chooser = new FileChooser();
-            chooser.setTitle("Import Players CSV");
-            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files", "*.csv"));
-            File file = chooser.showOpenDialog(root.getScene().getWindow());
-            if (file != null) {
-                // TODO: Parse CSV and batch-insert players
-            }
-        });
-
-        VBox box = new VBox(12, controls, rosterTable);
-        box.setPadding(new Insets(16));
-        return box;
     }
 
     private VBox buildTournamentControlTab() {

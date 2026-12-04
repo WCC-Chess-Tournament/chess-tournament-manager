@@ -1,0 +1,125 @@
+.registration-screen {
+    -fx-background-color: #f4f6fa;
+    -fx-padding: 24;
+    -fx-font-family: "Segoe UI", sans-serif;
+    -fx-font-size: 13px;
+}
+
+.registration-screen .label {
+    -fx-text-fill: #25334a;
+}
+
+.registration-screen .screen-title {
+    -fx-font-size: 26px;
+    -fx-font-weight: bold;
+}
+
+.registration-screen .section-title {
+    -fx-font-size: 17px;
+    -fx-font-weight: bold;
+}
+
+.registration-screen .muted-text {
+    -fx-text-fill: #5b687c;
+}
+
+.registration-card {
+    -fx-background-color: white;
+    -fx-background-radius: 10;
+    -fx-border-color: #dce3ed;
+    -fx-border-radius: 10;
+    -fx-padding: 20;
+}
+
+.registration-screen .text-field {
+    -fx-background-color: white;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-border-color: #a8b5c8;
+    -fx-padding: 10 12;
+    -fx-prompt-text-fill: #69768a;
+}
+
+.registration-screen .text-field:focused {
+    -fx-border-color: #285ac8;
+    -fx-effect: dropshadow(gaussian, #dce7ff, 5, 0.5, 0, 0);
+}
+
+.registration-screen .button {
+    -fx-background-color: white;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-border-color: #bdc9d9;
+    -fx-text-fill: #25334a;
+    -fx-padding: 10 16;
+    -fx-cursor: hand;
+}
+
+.registration-screen .button:hover {
+    -fx-background-color: #eaf0fc;
+}
+
+.registration-screen .button:focused {
+    -fx-border-color: #285ac8;
+    -fx-effect: dropshadow(gaussian, #dce7ff, 5, 0.5, 0, 0);
+}
+
+.registration-screen .primary-button {
+    -fx-background-color: #285ac8;
+    -fx-text-fill: white;
+    -fx-border-color: #285ac8;
+    -fx-font-weight: bold;
+}
+
+.registration-screen .primary-button:hover {
+    -fx-background-color: #2049a5;
+}
+
+.registration-screen .count-badge {
+    -fx-background-color: #e4ebf8;
+    -fx-background-radius: 12;
+    -fx-padding: 4 10;
+    -fx-text-fill: #294b87;
+}
+
+.registration-screen .error-message {
+    -fx-text-fill: #b3261e;
+}
+
+.registration-screen .success-message {
+    -fx-text-fill: #17603d;
+}
+
+.registration-screen .table-view {
+    -fx-background-color: white;
+    -fx-border-color: #dce3ed;
+    -fx-table-cell-border-color: #edf0f5;
+}
+
+.registration-screen .table-view .column-header,
+.registration-screen .table-view .filler {
+    -fx-background-color: #eaf0f8;
+    -fx-size: 40;
+}
+
+.registration-screen .table-view .column-header .label {
+    -fx-alignment: center-left;
+    -fx-padding: 0 12;
+}
+
+.registration-screen .table-row-cell {
+    -fx-cell-size: 42;
+}
+
+.registration-screen .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 10 12;
+}
+
+.registration-screen .table-row-cell:filled:selected {
+    -fx-background-color: #dce7ff;
+}
+
+.registration-screen .table-row-cell:filled:selected .table-cell {
+    -fx-text-fill: #203d75;
+}

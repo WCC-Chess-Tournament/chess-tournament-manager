@@ -6,9 +6,13 @@ import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
+import java.nio.file.Path;
+
 public class ChessTournamentApp extends Application {
 
     private Stage primaryStage;
+    private final PlayerRepository playerRepository = new PlayerRepository(
+            Path.of("data", "chess-tournament.db"));
 
     @Override
     public void start(Stage stage) {
@@ -25,7 +29,7 @@ public class ChessTournamentApp extends Application {
     }
 
     public void showDashboardView(SessionContext session) {
-        DashboardView dashboardView = new DashboardView(session, this::showLoginView);
+        DashboardView dashboardView = new DashboardView(session, this::showLoginView, playerRepository);
         Scene scene = new Scene(dashboardView.getRoot(), 1024, 680);
         primaryStage.setScene(scene);
     }
