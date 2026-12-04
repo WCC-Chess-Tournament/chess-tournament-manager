@@ -10,6 +10,10 @@ out/
 *.log
 *.sqlite
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
+/data/
 .idea/
 *.iml
 .DS_Store
