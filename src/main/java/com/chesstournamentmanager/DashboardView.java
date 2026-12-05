@@ -6,13 +6,11 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
-import javafx.scene.control.TableView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -28,11 +26,14 @@ public class DashboardView {
     private final SessionContext session;
     private final Runnable onLogout;
     private final PlayerRepository playerRepository;
+    private final TournamentRepository tournamentRepository;
 
-    public DashboardView(SessionContext session, Runnable onLogout, PlayerRepository playerRepository) {
+    public DashboardView(SessionContext session, Runnable onLogout, PlayerRepository playerRepository,
+                         TournamentRepository tournamentRepository) {
         this.session = session;
         this.onLogout = onLogout;
         this.playerRepository = playerRepository;
+        this.tournamentRepository = tournamentRepository;
         this.root = new BorderPane();
 
         root.setTop(buildTopBar());
@@ -64,54 +65,19 @@ public class DashboardView {
 
         Tab rosterTab = new Tab("Player Registration",
                 new PlayerRegistrationView(session, playerRepository).getRoot());
-        Tab controlTab = new Tab("Tournament Control", buildTournamentControlTab());
+        TournamentControlView tournamentView = new TournamentControlView(
+                session, playerRepository, tournamentRepository);
+        Tab controlTab = new Tab("Tournament Control", tournamentView.getRoot());
+        controlTab.setOnSelectionChanged(event -> {
+            if (controlTab.isSelected()) {
+                tournamentView.refresh();
+            }
+        });
         Tab analysisTab = new Tab("Game Review & Analysis", buildAnalysisTab());
         Tab exportTab = new Tab("PGN Exporter", buildExportTab());
 
         tabPane.getTabs().addAll(rosterTab, controlTab, analysisTab, exportTab);
         return tabPane;
-    }
-
-    private VBox buildTournamentControlTab() {
-        ComboBox<String> formatBox = new ComboBox<>();
-        formatBox.getItems().addAll("Swiss", "Round-Robin");
-        formatBox.setValue("Swiss");
-
-        Button generatePairingsBtn = new Button("Generate Round Pairings");
-
-        ComboBox<String> resultBox = new ComboBox<>();
-        resultBox.getItems().addAll("1-0", "0-1", "1/2-1/2");
-        resultBox.setValue("1-0");
-
-        Button saveResultBtn = new Button("Save Result");
-
-        boolean isAdmin = session.isAdmin();
-        formatBox.setDisable(!isAdmin);
-        generatePairingsBtn.setDisable(!isAdmin);
-        resultBox.setDisable(!isAdmin);
-        saveResultBtn.setDisable(!isAdmin);
-
-        HBox topControls = new HBox(10, new Label("Format:"), formatBox, generatePairingsBtn);
-        topControls.setAlignment(Pos.CENTER_LEFT);
-
-        HBox scoreControls = new HBox(10, new Label("Match Result:"), resultBox, saveResultBtn);
-        scoreControls.setAlignment(Pos.CENTER_LEFT);
-
-        TableView<String> pairingsTable = new TableView<>();
-        pairingsTable.setPlaceholder(new Label("Pairings and standings will appear here."));
-        VBox.setVgrow(pairingsTable, Priority.ALWAYS);
-
-        generatePairingsBtn.setOnAction(e -> {
-            // TODO: Run Swiss or Round-Robin pairing service and save matches
-        });
-
-        saveResultBtn.setOnAction(e -> {
-            // TODO: Persist selected match result ("1-0", "0-1", "1/2-1/2") and recompute standings
-        });
-
-        VBox box = new VBox(12, topControls, scoreControls, pairingsTable);
-        box.setPadding(new Insets(16));
-        return box;
     }
 
     private VBox buildAnalysisTab() {
