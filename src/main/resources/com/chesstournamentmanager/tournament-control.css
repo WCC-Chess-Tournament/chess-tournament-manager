@@ -1,0 +1,27 @@
+.tournament-setup {
+    -fx-padding: 14;
+    -fx-spacing: 10;
+    -fx-background-color: white;
+}
+
+.registration-screen .combo-box,
+.registration-screen .spinner {
+    -fx-background-color: white;
+    -fx-border-color: #a8b5c8;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-min-height: 36;
+}
+
+.registration-screen .titled-pane > .title {
+    -fx-background-color: #eaf0f8;
+    -fx-padding: 10;
+}
+
+.registration-screen .titled-pane > .content {
+    -fx-border-color: #dce3ed;
+}
+
+.registration-screen .section-title {
+    -fx-font-size: 14px;
+}
