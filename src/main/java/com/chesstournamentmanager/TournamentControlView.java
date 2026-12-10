@@ -154,7 +154,99 @@ public class TournamentControlView {
         return box;
     }
 
-    private void addField(GridPane grid, Str…1210 tokens truncated…swissControls, false);
+    private void addField(GridPane grid, String text, Control control, int column) {
+        Label label = new Label(text);
+        label.setLabelFor(control);
+        grid.add(label, column, 0);
+        grid.add(control, column, 1);
+    }
+
+    private VBox buildGameControls() {
+        playerChoice.setId("round-robin-player");
+        playerChoice.setEditable(true);
+        playerChoice.setPromptText("Type or choose a username");
+        playerChoice.setPrefWidth(230);
+        opponentChoice.setId("round-robin-opponent");
+        opponentChoice.setPromptText("Choose an unplayed opponent");
+        opponentChoice.setPrefWidth(250);
+        playerChoice.disableProperty().bind(busy);
+        opponentChoice.disableProperty().bind(busy);
+        playerChoice.setOnAction(event -> {
+            if (!updating) {
+                matches.getSelectionModel().clearSelection();
+                updateOpponents();
+            }
+        });
+        opponentChoice.setOnAction(event -> {
+            if (!updating && snapshot != null) {
+                String player = canonicalPlayer(playerChoice.getValue());
+                String opponent = opponentChoice.getValue();
+                snapshot.matches().stream().filter(m -> m.result() == null && involves(m, player, opponent))
+                        .findFirst().ifPresent(m -> {
+                            matches.getSelectionModel().select(m);
+                            matches.scrollTo(m);
+                        });
+            }
+        });
+        roundRobinControls.getChildren().addAll(new Label("Player"), playerChoice,
+                new Label("Opponent"), opponentChoice);
+        roundRobinControls.setAlignment(Pos.CENTER_LEFT);
+        nextRound.setId("next-swiss-round");
+        nextRound.getStyleClass().add("primary-button");
+        nextRound.disableProperty().bind(busy.or(canAdvance.not()).or(new SimpleBooleanProperty(!session.isAdmin())));
+        nextRound.setOnAction(event -> {
+            if (session.isAdmin() && snapshot != null && canAdvance.get() && !busy.get()) {
+                long id = snapshot.tournament().id();
+                run(() -> tournaments.generateNextRound(id), result -> {
+                    rememberDraft();
+                    editingGame = null;
+                    matches.getSelectionModel().clearSelection();
+                    showSnapshot(result);
+                    message("Round " + result.tournament().currentRound() + " pairings are ready.", false);
+                });
+            }
+        });
+        roundHelp.setWrapText(true);
+        HBox.setHgrow(roundHelp, Priority.ALWAYS);
+        swissControls.getChildren().addAll(nextRound, roundHelp);
+        swissControls.setAlignment(Pos.CENTER_LEFT);
+
+        resultChoice.setId("match-result");
+        resultChoice.getItems().setAll(MatchResult.WHITE_WIN, MatchResult.DRAW, MatchResult.BLACK_WIN);
+        resultChoice.setPromptText("Choose result");
+        resultChoice.setConverter(new StringConverter<>() {
+            public String toString(MatchResult result) {
+                if (result == null) return "Choose result";
+                return switch (result) {
+                    case WHITE_WIN -> "White wins (1–0)";
+                    case BLACK_WIN -> "Black wins (0–1)";
+                    case DRAW -> "Draw (½–½)";
+                    case BYE -> "Bye (1 point)";
+                };
+            }
+            public MatchResult fromString(String text) { return null; }
+        });
+        resultChoice.setPrefWidth(190);
+        var readOnly = new SimpleBooleanProperty(!session.isAdmin());
+        resultChoice.disableProperty().bind(busy.or(readOnly).or(editableMatch.not()));
+        save.setId("save-match-result");
+        save.disableProperty().bind(busy.or(readOnly).or(hasGame.not()).or(resultChoice.valueProperty().isNull()));
+        save.getStyleClass().add("primary-button");
+        save.setOnAction(event -> saveResult());
+        selectedGame.setId("selected-game");
+        selectedGame.setWrapText(true);
+        HBox.setHgrow(selectedGame, Priority.ALWAYS);
+        Label resultLabel = new Label("Result");
+        resultLabel.setLabelFor(resultChoice);
+        HBox scoreRow = new HBox(12, selectedGame, resultLabel, resultChoice, save);
+        scoreRow.setAlignment(Pos.CENTER_LEFT);
+        draftStatus.setId("game-draft-status");
+        draftStatus.getStyleClass().add("muted-text");
+        resultChoice.valueProperty().addListener((observable, previous, selected) -> updateDraftStatus());
+        VBox box = new VBox(12, roundRobinControls, swissControls, scoreRow, draftStatus, buildPgnEditor());
+        box.getStyleClass().add("registration-card");
+        setShown(roundRobinControls, false);
+        setShown(swissControls, false);
         return box;
     }
 
