@@ -51,7 +51,7 @@ can be saved and reopened using the tournament selector.
 Every player plays every other player once. Games can be played in any order.
 Choose or type a player's username, then choose an unplayed opponent. The screen
 shows the assigned White and Black players. Select **1-0**, **0-1**, or
-**1/2-1/2** and save the result. The opponent is removed from the unplayed list,
+**1/2-1/2** and select **Save game**. The opponent is removed from the unplayed list,
 and the standings update immediately. Completed games remain in the table and
 can be selected to correct their results. The tournament is complete when all
 games have results.
@@ -90,6 +90,53 @@ results. `PLAYER` can browse saved tournaments, pairings, and standings. Tournam
 rosters, games, and results use the same local SQLite database as registration
 and survive application restarts.
 
+## Update game results and recorded moves
+
+1. In **Tournament Control**, open a saved tournament and select a game in the
+   games table (or choose a Round Robin player and unplayed opponent).
+2. Choose **White wins (1–0)**, **Black wins (0–1)**, or **Draw (½–½)**. The screen
+   identifies both players by username. A move record is not required.
+3. Optionally expand **Recorded moves (PGN)** and paste a single game's notation,
+   or use **Load PGN file** to read a UTF-8 `.pgn` file for the selected game.
+   **Use PGN result** selects its declared outcome without saving yet.
+4. Select **Save game** to store the outcome and optional PGN together. The
+   scoreboard immediately recalculates rank, points, played games, wins, draws,
+   losses, and byes. Selecting a completed game lets an admin correct its result.
+
+The scoreboard ranks by points, with shared ranks for equal scores. For example,
+two tied leaders both have rank 1, and the next player has rank 3. Numeric columns
+sort numerically. Byes earn a point but do not count as wins or played games.
+Changing a win to a draw replaces the old score; it does not add another result.
+
+PGN is optional and limited to one game of up to 1,000,000 characters. Headers or
+movetext-only input are accepted, including comments, variations, numeric
+annotations, castling, and promotions. End the game with `1-0`, `0-1`, `1/2-1/2`,
+or `*`. If a `Result` header exists, it must match that final marker. A declared
+win/draw outcome must also agree with the selected result; a `*` leaves the
+explicit selection in charge. Conflicts and malformed notation are rejected
+without changing either the saved result or moves. This release validates PGN
+structure and notation shapes, not the legality of moves on a chess board.
+
+For example, this records a White win:
+
+```pgn
+[Event "Club night"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0
+```
+
+Saved notation reloads when a game is selected. **Clear moves** empties the editor;
+the stored notation is removed only after **Save game**. Failed saves preserve
+the entered values. Unsaved edits remain available when switching games or
+refreshing this screen, but must be saved before logout or closing the app.
+
+Earlier Swiss outcomes remain locked once the next round has been generated.
+An admin can still attach, edit, or clear PGN for those games while keeping the
+same outcome. PLAYER users can view recorded moves and the scoreboard but cannot
+change them. Existing databases gain the PGN field automatically without losing
+registered players, tournaments, or results.
+
 ## Verify
 
 ```powershell
@@ -97,4 +144,5 @@ and survive application restarts.
 ```
 
 Tests use temporary databases and cover registration, tournament persistence,
-Round Robin games and score corrections, and Swiss pairing and progression.
+Round Robin games and score corrections, Swiss pairing and progression, PGN
+validation and outcome conflicts, and migration of existing databases.
