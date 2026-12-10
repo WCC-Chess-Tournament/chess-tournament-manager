@@ -37,7 +37,8 @@ public class DashboardView {
         this.root = new BorderPane();
 
         root.setTop(buildTopBar());
-        root.setCenter(buildTabPane());
+        TournamentBrowserView browser = new TournamentBrowserView(playerRepository, tournamentRepository);
+        root.setCenter(session.isAdmin() ? buildTabPane(browser) : browser.getRoot());
     }
 
     private HBox buildTopBar() {
@@ -59,10 +60,14 @@ public class DashboardView {
         return topBar;
     }
 
-    private TabPane buildTabPane() {
+    private TabPane buildTabPane(TournamentBrowserView browser) {
         TabPane tabPane = new TabPane();
         tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
+        Tab browseTab = new Tab("Tournament views", browser.getRoot());
+        browseTab.setOnSelectionChanged(event -> {
+            if (browseTab.isSelected()) browser.refresh();
+        });
         Tab rosterTab = new Tab("Player Registration",
                 new PlayerRegistrationView(session, playerRepository).getRoot());
         TournamentControlView tournamentView = new TournamentControlView(
@@ -76,7 +81,7 @@ public class DashboardView {
         Tab analysisTab = new Tab("Game Review & Analysis", buildAnalysisTab());
         Tab exportTab = new Tab("PGN Exporter", buildExportTab());
 
-        tabPane.getTabs().addAll(rosterTab, controlTab, analysisTab, exportTab);
+        tabPane.getTabs().addAll(browseTab, rosterTab, controlTab, analysisTab, exportTab);
         return tabPane;
     }
 
