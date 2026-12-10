@@ -27,6 +27,11 @@ public class TournamentRepository {
     }
 
     public List<Tournament> findAll() throws SQLException {
+        return findAllSnapshots().stream().map(TournamentSnapshot::tournament).toList();
+    }
+
+    /** Reads all tournaments and their games in one consistent database transaction. */
+    public List<TournamentSnapshot> findAllSnapshots() throws SQLException {
         return transaction(false, connection -> {
             List<Long> ids = new ArrayList<>();
             try (Statement statement = connection.createStatement();
@@ -35,9 +40,9 @@ public class TournamentRepository {
                     ids.add(rows.getLong(1));
                 }
             }
-            List<Tournament> tournaments = new ArrayList<>();
+            List<TournamentSnapshot> tournaments = new ArrayList<>();
             for (long id : ids) {
-                tournaments.add(load(connection, id).tournament());
+                tournaments.add(load(connection, id));
             }
             return List.copyOf(tournaments);
         });

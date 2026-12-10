@@ -36,7 +36,54 @@ database. Registrations survive logout and application restart. The data folder
 is ignored by Git and is local to this computer; it is not shared through GitHub.
 
 Registering a player creates a roster entry, not login credentials. Login remains
-a development mock. Analysis and PGN export remain unfinished starter screens.
+a development mock. Engine analysis and PGN export remain unfinished admin starter screens.
+
+## Browse as an ordinary user
+
+Choose the `PLAYER` development role at login to open three read-only views:
+
+- **Scoreboard** shows the selected tournament's ranks, points, played games,
+  wins, draws, losses and byes. Equal scores share a rank. Select a player and
+  choose **View player profile**, or double-click their row.
+- **Next games** shows pairings awaiting a result in the selected tournament.
+  Round Robin lists every unplayed pairing, with no fixed order or scheduled
+  time. Swiss lists the published round's remaining games and identifies its
+  bye separately. When the round is scored, the screen explains that the next
+  pairings await publication by the administrator. Each game's White and Black
+  players have profile links.
+- **Players** searches registered and historical tournament players by name or
+  username. A profile shows totals and past results across all saved tournaments,
+  including opponents, colors, outcomes and whether recorded moves are available.
+  Byes appear separately and do not increase played games or wins. Players who
+  have not played yet still have a profile. History is grouped by tournament
+  creation order, then round; game dates are not recorded.
+
+The tournament selector applies to Scoreboard and Next games. Profiles always
+include every saved tournament. **Refresh** reloads saved results, new pairings
+and registrations while keeping the selected tournament and player where possible.
+Admins have these same views under **Tournament views**, alongside their existing
+registration and tournament controls. Browsing does not change results or pairings.
+
+### Replay a recorded game
+
+In a player's past results, select a game with **PGN** in its Moves column and
+choose **Replay game**. This opens the repository's chessboard replay screen
+directly with the saved notation. Step forward/back, jump to the start/end, select
+a move, autoplay, or flip the board. Arrow keys step through moves; Home/End jump
+to the endpoints and Space toggles autoplay. Closing replay stops autoplay.
+**View PGN** opens the original notation for reading or copying. Games without
+recorded moves still count in results, but have no replay button available.
+
+Replay follows the main line from the standard starting position, skipping
+comments and variations. Castling, en passant, promotions and SAN disambiguation
+are supported. Unsupported FEN/custom starting positions or variants, illegal
+or ambiguous moves, and malformed records produce an explanation instead of a
+partial or misleading replay. The original PGN and saved outcome remain unchanged.
+This does not add engine analysis or verify that a recorded checkmate/result
+claim is correct; an administrator's saved result remains the scoring source.
+
+These views use the same local SQLite database as the admin screens. They do not
+yet provide remote access or synchronize tournament data between computers.
 
 ## Start and manage tournaments
 
@@ -145,4 +192,5 @@ registered players, tournaments, or results.
 
 Tests use temporary databases and cover registration, tournament persistence,
 Round Robin games and score corrections, Swiss pairing and progression, PGN
-validation and outcome conflicts, and migration of existing databases.
+validation and outcome conflicts, migration of existing databases, cross-tournament
+profiles and pending games, and PGN replay positions and rejection cases.

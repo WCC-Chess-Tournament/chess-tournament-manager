@@ -1,0 +1,37 @@
+.browser-screen {
+    -fx-background-color: #f4f6fa;
+    -fx-padding: 20;
+    -fx-font-family: "Segoe UI", sans-serif;
+    -fx-font-size: 13px;
+}
+.browser-screen .label { -fx-text-fill: #25334a; }
+.browser-screen .screen-title { -fx-font-size: 25px; -fx-font-weight: bold; }
+.browser-screen .section-title { -fx-font-size: 18px; -fx-font-weight: bold; }
+.browser-screen .muted-text { -fx-text-fill: #5b687c; }
+.browser-screen .error-message { -fx-text-fill: #b3261e; }
+.browser-screen .button {
+    -fx-background-color: white;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-border-color: #bdc9d9;
+    -fx-text-fill: #25334a;
+    -fx-padding: 8 12;
+    -fx-cursor: hand;
+}
+.browser-screen .button:hover { -fx-background-color: #eaf0fc; }
+.browser-screen .button:focused { -fx-border-color: #285ac8; }
+.browser-screen .primary-button { -fx-background-color: #285ac8; -fx-text-fill: white; -fx-border-color: #285ac8; }
+.browser-screen .primary-button:hover { -fx-background-color: #2049a5; }
+.browser-screen .combo-box, .browser-screen .text-field { -fx-background-color: white; -fx-border-color: #a8b5c8; -fx-border-radius: 4; -fx-padding: 5; }
+.browser-screen .table-view { -fx-background-color: white; -fx-border-color: #dce3ed; -fx-table-cell-border-color: #edf0f5; }
+.browser-screen .table-view .column-header, .browser-screen .table-view .filler { -fx-background-color: #eaf0f8; -fx-size: 36; }
+.browser-screen .table-view .column-header .label { -fx-alignment: center-left; -fx-padding: 0 5; }
+.browser-screen .table-row-cell { -fx-cell-size: 38; }
+.browser-screen .table-cell { -fx-alignment: center-left; -fx-padding: 8 6; }
+.browser-screen .table-row-cell:filled:selected { -fx-background-color: #dce7ff; }
+.browser-screen .table-row-cell:filled:selected .table-cell { -fx-text-fill: #203d75; }
+.browser-screen .tab-pane .tab-header-area .tab-header-background { -fx-background-color: #e8edf5; }
+.browser-screen .tab-pane .tab { -fx-padding: 8 18; }
+.browser-screen .tab-pane .tab:selected { -fx-background-color: white; }
+.browser-screen .split-pane { -fx-background-color: transparent; }
+.browser-screen .split-pane-divider { -fx-background-color: transparent; -fx-padding: 0 8; }

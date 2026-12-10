@@ -1,0 +1,155 @@
+package com.chesstournamentmanager;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ChessReplayTest {
+    @Test
+    void replaysMainlineAndKeepsIndependentPositions() {
+        var game = ChessReplay.parsePgn("1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 1-0");
+        assertEquals(7, game.positions.size());
+        assertEquals(List.of("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), game.sans);
+        assertEquals('P', game.positions.getFirst().b[6][4]);
+        assertEquals(' ', game.positions.getLast().b[6][4]);
+        assertEquals('P', game.positions.getLast().b[4][4]);
+        assertEquals('B', game.positions.getLast().b[3][1]);
+        assertEquals("1-0", game.headers.get("Result"));
+    }
+
+    @Test
+    void extractsHeadersAndSkipsNestedVariationsCommentsNagsAndEngineLines() {
+        String pgn = "% engine data\n[Event {ignored} \"The \\\"Open\\\"\"] [Result \"1-0\"]\n"
+                + "1 . e4$1 { [FEN \"fake\"] and ) } (1.d4 d5 (1...Nf6) 0-1) e5; ignored\n"
+                + "% another ignored line\n2 Nf3!? Nc6 1-0";
+        var game = ChessReplay.parsePgn(pgn);
+        assertEquals("The \"Open\"", game.headers.get("Event"));
+        assertFalse(game.headers.containsKey("FEN"));
+        assertEquals(List.of("e4", "e5", "Nf3!?", "Nc6"), game.sans);
+    }
+
+    @Test
+    void replaysBothKingSideCastles() {
+        var game = ChessReplay.parsePgn("1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.O-O Nf6 5.d3 0-0 *");
+        var end = game.positions.getLast();
+        assertEquals('K', end.b[7][6]);
+        assertEquals('R', end.b[7][5]);
+        assertEquals('k', end.b[0][6]);
+        assertEquals('r', end.b[0][5]);
+        assertEquals(' ', end.b[7][4]);
+        assertEquals(' ', end.b[0][7]);
+    }
+
+    @Test
+    void replaysBothQueenSideCastles() {
+        var game = ChessReplay.parsePgn("1.d4 d5 2.Nc3 Nc6 3.Bf4 Bf5 4.Qd2 Qd7 5.O-O-O O-O-O *");
+        var end = game.positions.getLast();
+        assertEquals('K', end.b[7][2]);
+        assertEquals('R', end.b[7][3]);
+        assertEquals('k', end.b[0][2]);
+        assertEquals('r', end.b[0][3]);
+    }
+
+    @Test
+    void enPassantRemovesTheCapturedPawn() {
+        var game = ChessReplay.parsePgn("1.e4 a6 2.e5 d5 3.exd6 exd6 *");
+        var afterCapture = game.positions.get(5);
+        assertEquals('P', afterCapture.b[2][3]);
+        assertEquals(' ', afterCapture.b[3][3]);
+        assertEquals(' ', afterCapture.b[3][4]);
+        assertEquals('p', game.positions.getLast().b[2][3]);
+    }
+
+    @Test
+    void replaysPromotionAndUnderpromotion() {
+        var game = ChessReplay.parsePgn("1.a4 h5 2.a5 h4 3.a6 h3 4.axb7 hxg2 5.bxa8=N gxh1=Q *");
+        assertEquals('N', game.positions.getLast().b[0][0]);
+        assertEquals('q', game.positions.getLast().b[7][7]);
+        assertEquals('R', game.positions.getFirst().b[7][7]);
+    }
+
+    @Test
+    void rejectsInvalidMovesAndWrongCaptureMarkersInsteadOfShowingPartialGame() {
+        for (String pgn : List.of("1.e4 e4 *", "1.O-O *", "1.Nxf3 *", "1.e4 d5 2.ed5 *",
+                "1.f3 e5 2.g4 Qh4# 3.a3 *")) {
+            assertThrows(IllegalArgumentException.class, () -> ChessReplay.parsePgn(pgn), pgn);
+        }
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> ChessReplay.parsePgn("1.e4 e4 *")).getMessage().contains("half-move 2"));
+    }
+
+    @Test
+    void refusesUnsupportedSetupsVariantsAndMultipleGames() {
+        for (String pgn : List.of("[FEN \"8/8/8/8/8/8/8/8 w - - 0 1\"] *",
+                "[SetUp \"1\"] *", "[Variant \"Chess960\"] *", "1.e4 e5 * 1.d4 d5 *")) {
+            assertThrows(IllegalArgumentException.class, () -> ChessReplay.parsePgn(pgn));
+        }
+        assertDoesNotThrow(() -> ChessReplay.parsePgn("[Variant \"Standard\"] *"));
+    }
+
+    @Test
+    void acceptsZeroMoveGameButRejectsMissingPgn() {
+        assertEquals(1, ChessReplay.parsePgn("1-0").positions.size());
+        assertThrows(IllegalArgumentException.class, () -> ChessReplay.parsePgn(" "));
+        assertThrows(IllegalArgumentException.class, () -> ChessReplay.parsePgn(null));
+    }
+
+    @Test
+    void requiresDisambiguationWhenTwoPiecesCanMakeTheMove() {
+        var p = emptyPosition();
+        p.b[7][1] = 'N';
+        p.b[7][5] = 'N';
+        assertNull(ChessReplay.findMove(p, "Nd2"));
+        assertArrayEquals(new int[]{7, 1, 6, 3, 0}, ChessReplay.findMove(p, "Nbd2"));
+    }
+
+    @Test
+    void refusesCastlingThroughCheckWithoutRookOrAfterRookReturned() {
+        var p = emptyPosition();
+        p.b[7][7] = 'R';
+        assertNotNull(ChessReplay.findMove(p, "O-O"));
+        p.b[0][5] = 'r';
+        assertNull(ChessReplay.findMove(p, "O-O"));
+        p.b[0][5] = ' ';
+        var moved = ChessReplay.makeMove(p, 7, 7, 6, 7, (char) 0);
+        moved = ChessReplay.makeMove(moved, 6, 7, 7, 7, (char) 0);
+        moved.whiteToMove = true;
+        assertNull(ChessReplay.findMove(moved, "O-O"));
+        p.b[7][7] = ' ';
+        assertNull(ChessReplay.findMove(p, "O-O"));
+    }
+
+    @Test
+    void cannotMovePinnedPieceOrCaptureKing() {
+        var p = emptyPosition();
+        p.b[0][4] = 'r';
+        p.b[0][0] = 'k';
+        p.b[6][4] = 'R';
+        assertNull(ChessReplay.findMove(p, "Rd2"));
+        p.b[0][4] = 'k';
+        p.b[0][0] = ' ';
+        assertNull(ChessReplay.findMove(p, "Rxe8"));
+    }
+
+    @Test
+    void promotionIsRequiredOnLastRankAndForbiddenElsewhere() {
+        var p = emptyPosition();
+        p.b[1][0] = 'P';
+        assertNull(ChessReplay.findMove(p, "a8"));
+        assertNotNull(ChessReplay.findMove(p, "a8=N"));
+        p.b[1][0] = ' ';
+        p.b[2][0] = 'P';
+        assertNull(ChessReplay.findMove(p, "a7=Q"));
+    }
+
+    private static ChessReplay.Position emptyPosition() {
+        var p = new ChessReplay.Position();
+        for (char[] row : p.b) Arrays.fill(row, ' ');
+        p.b[7][4] = 'K';
+        p.b[0][4] = 'k';
+        return p;
+    }
+}
