@@ -1,6 +1,8 @@
 package com.chesstournamentmanager;
 
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.property.ReadOnlyIntegerWrapper;
+import javafx.beans.property.ReadOnlyDoubleWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.concurrent.Task;
@@ -9,9 +11,15 @@ import javafx.scene.Parent;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.util.StringConverter;
+import javafx.stage.FileChooser;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -25,6 +33,7 @@ public class TournamentControlView {
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
     private final SimpleBooleanProperty canAdvance = new SimpleBooleanProperty();
     private final SimpleBooleanProperty editableMatch = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty hasGame = new SimpleBooleanProperty();
     private final SimpleIntegerProperty registeredCount = new SimpleIntegerProperty();
     private final TextField name = new TextField();
     private final ComboBox<TournamentFormat> format = new ComboBox<>();
@@ -34,7 +43,12 @@ public class TournamentControlView {
     private final ComboBox<String> playerChoice = new ComboBox<>();
     private final ComboBox<String> opponentChoice = new ComboBox<>();
     private final ComboBox<MatchResult> resultChoice = new ComboBox<>();
-    private final Button save = new Button("Save result");
+    private final Button save = new Button("Save game");
+    private final TextArea pgn = new TextArea();
+    private final Label pgnStatus = new Label("Moves are optional. A result alone is enough to update the scoreboard.");
+    private final Label draftStatus = new Label();
+    private final Map<Long, GameDraft> drafts = new HashMap<>();
+    private TournamentMatch editingGame;
     private final Button nextRound = new Button("Generate next round");
     private final Label status = new Label();
     private final Label summary = new Label("Start a tournament to see games and standings.");
@@ -93,7 +107,7 @@ public class TournamentControlView {
         status.setWrapText(true);
         status.setMinHeight(20);
         content.getChildren().addAll(header, setup, tournamentChoice, summary,
-                buildGameControls(), buildTables(), status);
+                buildGameControls(), status, buildTables());
         refresh();
     }
 
@@ -184,6 +198,9 @@ public class TournamentControlView {
             if (session.isAdmin() && snapshot != null && canAdvance.get() && !busy.get()) {
                 long id = snapshot.tournament().id();
                 run(() -> tournaments.generateNextRound(id), result -> {
+                    rememberDraft();
+                    editingGame = null;
+                    matches.getSelectionModel().clearSelection();
                     showSnapshot(result);
                     message("Round " + result.tournament().currentRound() + " pairings are ready.", false);
                 });
@@ -197,54 +214,157 @@ public class TournamentControlView {
         resultChoice.setId("match-result");
         resultChoice.getItems().setAll(MatchResult.WHITE_WIN, MatchResult.DRAW, MatchResult.BLACK_WIN);
         resultChoice.setPromptText("Choose result");
-        resultChoice.setPrefWidth(135);
+        resultChoice.setConverter(new StringConverter<>() {
+            public String toString(MatchResult result) {
+                if (result == null) return "Choose result";
+                return switch (result) {
+                    case WHITE_WIN -> "White wins (1–0)";
+                    case BLACK_WIN -> "Black wins (0–1)";
+                    case DRAW -> "Draw (½–½)";
+                    case BYE -> "Bye (1 point)";
+                };
+            }
+            public MatchResult fromString(String text) { return null; }
+        });
+        resultChoice.setPrefWidth(190);
         var readOnly = new SimpleBooleanProperty(!session.isAdmin());
         resultChoice.disableProperty().bind(busy.or(readOnly).or(editableMatch.not()));
         save.setId("save-match-result");
-        save.disableProperty().bind(busy.or(readOnly).or(editableMatch.not()).or(resultChoice.valueProperty().isNull()));
+        save.disableProperty().bind(busy.or(readOnly).or(hasGame.not()).or(resultChoice.valueProperty().isNull()));
+        save.getStyleClass().add("primary-button");
         save.setOnAction(event -> saveResult());
         selectedGame.setId("selected-game");
         selectedGame.setWrapText(true);
         HBox.setHgrow(selectedGame, Priority.ALWAYS);
-        HBox scoreRow = new HBox(12, selectedGame, resultChoice, save);
+        Label resultLabel = new Label("Result");
+        resultLabel.setLabelFor(resultChoice);
+        HBox scoreRow = new HBox(12, selectedGame, resultLabel, resultChoice, save);
         scoreRow.setAlignment(Pos.CENTER_LEFT);
-        VBox box = new VBox(12, roundRobinControls, swissControls, scoreRow);
+        draftStatus.setId("game-draft-status");
+        draftStatus.getStyleClass().add("muted-text");
+        resultChoice.valueProperty().addListener((observable, previous, selected) -> updateDraftStatus());
+        VBox box = new VBox(12, roundRobinControls, swissControls, scoreRow, draftStatus, buildPgnEditor());
         box.getStyleClass().add("registration-card");
         setShown(roundRobinControls, false);
         setShown(swissControls, false);
         return box;
     }
 
+    private TitledPane buildPgnEditor() {
+        pgn.setId("match-pgn");
+        pgn.setPromptText("Paste one game's PGN here, for example:\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0");
+        pgn.setPrefRowCount(5);
+        pgn.setWrapText(true);
+        pgn.getStyleClass().add("pgn-editor");
+        pgn.disableProperty().bind(hasGame.not());
+        var readOnly = new SimpleBooleanProperty(!session.isAdmin());
+        pgn.editableProperty().bind(busy.not().and(readOnly.not()).and(hasGame));
+        pgn.textProperty().addListener((observable, previous, text) -> updateDraftStatus());
+        Button importPgn = new Button("Load PGN file");
+        importPgn.setId("import-pgn");
+        importPgn.disableProperty().bind(busy.or(readOnly).or(hasGame.not()));
+        importPgn.setOnAction(event -> importPgn());
+        Button useResult = new Button("Use PGN result");
+        useResult.setId("use-pgn-result");
+        useResult.disableProperty().bind(busy.or(readOnly).or(editableMatch.not()));
+        useResult.setOnAction(event -> {
+            if (!session.isAdmin() || !editableMatch.get() || busy.get()) return;
+            String text = pgn.getText();
+            run(() -> PgnGame.parse(text), game -> {
+                if (game.result() == null) {
+                    message("This PGN does not declare a completed result. Choose White wins, Black wins, or Draw.", true);
+                } else {
+                    resultChoice.setValue(game.result());
+                    message("PGN result selected. Select Save game to store the result and moves.", false);
+                }
+            });
+        });
+        Button clear = new Button("Clear moves");
+        clear.setId("clear-pgn");
+        clear.disableProperty().bind(busy.or(readOnly).or(hasGame.not()));
+        clear.setOnAction(event -> pgn.clear());
+        pgnStatus.setId("pgn-status");
+        pgnStatus.setWrapText(true);
+        pgnStatus.getStyleClass().add("muted-text");
+        Label help = new Label("Paste or load a single game ending in 1-0, 0-1, 1/2-1/2, or *. A declared result must match the result above.");
+        help.setWrapText(true);
+        help.getStyleClass().add("muted-text");
+        VBox body = new VBox(10, new HBox(10, importPgn, useResult, clear), pgn, pgnStatus, help);
+        body.getStyleClass().add("tournament-setup");
+        TitledPane pane = new TitledPane("Recorded moves (PGN) · optional", body);
+        pane.setId("pgn-pane");
+        pane.setAnimated(false);
+        pane.setExpanded(false);
+        return pane;
+    }
+
+    private void importPgn() {
+        if (!session.isAdmin() || !hasGame.get() || busy.get()) return;
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Load PGN for the selected game");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PGN files", "*.pgn"));
+        File file = chooser.showOpenDialog(root.getScene().getWindow());
+        if (file == null) return;
+        run(() -> {
+            try {
+                if (Files.size(file.toPath()) > PgnGame.MAX_LENGTH * 4L) {
+                    throw new IllegalArgumentException("The PGN file is too large. Load one game at a time.");
+                }
+                return PgnGame.parse(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+            } catch (java.io.IOException exception) {
+                throw new IllegalArgumentException("Could not read the PGN file. Choose a UTF-8 .pgn file you can open.", exception);
+            }
+        }, game -> {
+            pgn.setText(game.text());
+            message("PGN loaded for the selected game. Review the result, then select Save game.", false);
+        });
+    }
+
     private GridPane buildTables() {
         matches.setId("tournament-matches");
         matches.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        matches.getColumns().add(column("Round", m -> m.roundNumber() == 0 ? "—" : "" + m.roundNumber(), 55));
-        matches.getColumns().add(column("White", TournamentMatch::whiteUsername, 170));
-        matches.getColumns().add(column("Black", m -> m.blackUsername() == null ? "Bye" : m.blackUsername(), 170));
+        matches.getColumns().add(column("Rd", m -> m.roundNumber() == 0 ? "—" : "" + m.roundNumber(), 40));
+        matches.getColumns().add(column("White", TournamentMatch::whiteUsername, 145));
+        matches.getColumns().add(column("Black", m -> m.blackUsername() == null ? "Bye" : m.blackUsername(), 145));
         matches.getColumns().add(column("Result", m -> m.result() == null ? "Unplayed" : m.result().toString(), 85));
+        matches.getColumns().add(column("Moves", m -> m.pgn().isEmpty() ? "—" : "PGN", 55));
         matches.setPlaceholder(new Label("No games yet."));
-        matches.getSelectionModel().selectedItemProperty().addListener((value, old, selected) -> selectMatch(selected));
+        matches.getSelectionModel().selectedItemProperty().addListener((value, old, selected) -> {
+            if (!updating) selectMatch(selected);
+        });
         matches.disableProperty().bind(busy);
 
         standings.setId("tournament-standings");
         standings.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        standings.getColumns().add(column("Player", s -> s.fullName() + " (@" + s.username() + ")", 220));
-        standings.getColumns().add(column("Points", s -> points(s.scoreHalfPoints()), 65));
-        standings.getColumns().add(column("Played", s -> "" + s.played(), 65));
+        standings.getColumns().add(numberColumn("Rank", s -> snapshot == null ? 0 : 1 + (int) snapshot.standings()
+                .stream().filter(other -> other.scoreHalfPoints() > s.scoreHalfPoints()).count(), 45));
+        standings.getColumns().add(column("Player", s -> s.fullName() + " (@" + s.username() + ")", 195));
+        TableColumn<Standing, Number> pointsColumn = new TableColumn<>("Points");
+        pointsColumn.setCellValueFactory(cell -> new ReadOnlyDoubleWrapper(cell.getValue().scoreHalfPoints() / 2.0));
+        pointsColumn.setPrefWidth(62);
+        standings.getColumns().add(pointsColumn);
+        standings.getColumns().add(numberColumn("P", Standing::played, 35));
+        standings.getColumns().add(numberColumn("W", Standing::wins, 35));
+        standings.getColumns().add(numberColumn("D", Standing::draws, 35));
+        standings.getColumns().add(numberColumn("L", Standing::losses, 35));
+        standings.getColumns().add(numberColumn("Byes", Standing::byes, 48));
         standings.setPlaceholder(new Label("Start a tournament to see standings."));
         Label gamesTitle = new Label("Games · select any row to view or correct a result");
         gamesTitle.setWrapText(true);
-        Label standingsTitle = new Label("Standings · tied points remain tied");
+        Label standingsTitle = new Label("Scoreboard · equal points share a rank");
         standingsTitle.setWrapText(true);
         gamesTitle.getStyleClass().add("section-title");
         standingsTitle.getStyleClass().add("section-title");
         matches.setPrefHeight(270);
         standings.setPrefHeight(270);
         VBox gamesBox = new VBox(10, gamesTitle, matches);
-        VBox standingsBox = new VBox(10, standingsTitle, standings);
+        Label legend = new Label("P played · W wins · D draws · L losses · Byes count toward points only");
+        legend.setWrapText(true);
+        legend.getStyleClass().add("muted-text");
+        VBox standingsBox = new VBox(10, standingsTitle, standings, legend);
         GridPane grid = new GridPane();
         grid.setHgap(16);
-        for (double width : new double[]{58, 42}) {
+        for (double width : new double[]{46, 54}) {
             ColumnConstraints column = new ColumnConstraints();
             column.setPercentWidth(width);
             grid.getColumnConstraints().add(column);
@@ -252,6 +372,14 @@ public class TournamentControlView {
         grid.add(gamesBox, 0, 0);
         grid.add(standingsBox, 1, 0);
         return grid;
+    }
+
+    private TableColumn<Standing, Number> numberColumn(String title, java.util.function.ToIntFunction<Standing> value, double width) {
+        TableColumn<Standing, Number> column = new TableColumn<>(title);
+        column.setCellValueFactory(cell -> new ReadOnlyIntegerWrapper(value.applyAsInt(cell.getValue())));
+        column.setPrefWidth(width);
+        column.setMinWidth(30);
+        return column;
     }
 
     private <T> TableColumn<T, String> column(String title, Function<T, String> value, double width) {
@@ -303,6 +431,7 @@ public class TournamentControlView {
     }
 
     private void showSnapshot(TournamentSnapshot result) {
+        rememberDraft();
         Long matchId = matches.getSelectionModel().getSelectedItem() == null ? null
                 : matches.getSelectionModel().getSelectedItem().id();
         snapshot = result;
@@ -343,7 +472,7 @@ public class TournamentControlView {
                 : "Record all " + remaining + " remaining results before generating the next round.");
         setup.setExpanded(false);
         TournamentMatch selected = result.matches().stream().filter(m -> matchId != null && m.id() == matchId)
-                .filter(m -> !swiss || m.roundNumber() == tournament.currentRound()).findFirst().orElse(null);
+                .findFirst().orElse(null);
         if (selected == null && swiss) selected = result.matches().stream().filter(m -> m.result() == null).findFirst().orElse(null);
         matches.getSelectionModel().select(selected);
         selectMatch(selected);
@@ -377,25 +506,52 @@ public class TournamentControlView {
     }
 
     private void selectMatch(TournamentMatch match) {
+        rememberDraft();
+        editingGame = match;
         boolean editable = match != null && match.blackUsername() != null && snapshot != null
                 && (snapshot.tournament().format() == TournamentFormat.ROUND_ROBIN
                 || match.roundNumber() == snapshot.tournament().currentRound());
         editableMatch.set(editable);
-        resultChoice.setValue(editable ? match.result() : null);
+        hasGame.set(match != null && match.blackUsername() != null);
+        GameDraft draft = hasGame.get() ? drafts.get(match.id()) : null;
+        resultChoice.setValue(hasGame.get() ? (editable && draft != null ? draft.result() : match.result()) : null);
+        pgn.setText(hasGame.get() ? (draft == null ? match.pgn() : draft.pgn()) : "");
+        pgnStatus.setText(!hasGame.get() ? "Select a game to view or enter recorded moves."
+                : editable ? "Moves are optional. A result alone is enough to update the scoreboard."
+                : "The earlier Swiss result is locked. You can still save recorded moves without changing it.");
         selectedGame.setText(match == null ? "Select a game to record its result."
                 : match.blackUsername() == null ? match.whiteUsername() + " receives a bye (1 point)."
                 : "White: " + match.whiteUsername() + "   ·   Black: " + match.blackUsername()
                 + (editable ? "" : " · Earlier Swiss round; result is locked."));
+        updateDraftStatus();
+    }
+
+    private void rememberDraft() {
+        if (editingGame == null || editingGame.blackUsername() == null) return;
+        if (resultChoice.getValue() != editingGame.result() || !pgn.getText().equals(editingGame.pgn())) {
+            drafts.put(editingGame.id(), new GameDraft(resultChoice.getValue(), pgn.getText()));
+        } else drafts.remove(editingGame.id());
+    }
+
+    private void updateDraftStatus() {
+        boolean dirty = editingGame != null && editingGame.blackUsername() != null
+                && (resultChoice.getValue() != editingGame.result() || !pgn.getText().equals(editingGame.pgn()));
+        draftStatus.setText(dirty ? "Unsaved changes · select Save game to keep them." : "");
+        draftStatus.setVisible(dirty);
+        draftStatus.setManaged(dirty);
     }
 
     private void saveResult() {
-        if (!session.isAdmin() || busy.get() || !editableMatch.get() || resultChoice.getValue() == null) return;
+        if (!session.isAdmin() || busy.get() || !hasGame.get() || resultChoice.getValue() == null) return;
         TournamentMatch selected = matches.getSelectionModel().getSelectedItem();
         if (selected == null) return;
         MatchResult result = resultChoice.getValue();
-        run(() -> tournaments.saveResult(selected.id(), result), saved -> {
+        String recordedPgn = pgn.getText();
+        run(() -> tournaments.saveGame(selected.id(), result, recordedPgn), saved -> {
+            drafts.remove(selected.id());
+            editingGame = null;
             showSnapshot(saved);
-            message("Result saved. Standings have been updated.", false);
+            message("Game saved. The scoreboard has been updated.", false);
         });
     }
 
@@ -426,8 +582,6 @@ public class TournamentControlView {
         node.setManaged(shown);
     }
 
-    private String points(int halves) { return halves % 2 == 0 ? "" + halves / 2 : halves / 2 + ".5"; }
-
     private void message(String text, boolean error) {
         status.setText(text);
         status.getStyleClass().removeAll("error-message", "success-message");
@@ -437,4 +591,5 @@ public class TournamentControlView {
     public Parent getRoot() { return root; }
 
     private record Overview(int playerCount, List<Tournament> saved, TournamentSnapshot selected) { }
+    private record GameDraft(MatchResult result, String pgn) { }
 }

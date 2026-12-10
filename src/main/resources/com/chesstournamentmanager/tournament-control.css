@@ -25,3 +25,16 @@
 .registration-screen .section-title {
     -fx-font-size: 14px;
 }
+
+.registration-screen .pgn-editor {
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 13px;
+}
+
+.registration-screen .pgn-editor .content {
+    -fx-background-color: #fbfcff;
+}
+
+.registration-screen .table-view .column-header .label {
+    -fx-padding: 0 6;
+}

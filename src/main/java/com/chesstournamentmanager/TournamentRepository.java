@@ -130,38 +130,66 @@ public class TournamentRepository {
     }
 
     public TournamentSnapshot saveResult(long matchId, MatchResult result) throws SQLException {
+        requireGameResult(result);
+        return transaction(true, connection -> saveGame(connection, matchId, result, null));
+    }
+
+    /** Saves the explicit outcome and optional notation as one atomic change. */
+    public TournamentSnapshot saveGame(long matchId, MatchResult result, String pgn) throws SQLException {
+        requireGameResult(result);
+        PgnGame notation = PgnGame.parse(pgn == null ? "" : pgn);
+        requireMatchingResult(result, notation);
+        return transaction(true, connection -> saveGame(connection, matchId, result, notation));
+    }
+
+    private static void requireGameResult(MatchResult result) {
         if (result == null || result == MatchResult.BYE) {
             throw new IllegalArgumentException("Choose a win or draw result for the selected match.");
         }
-        return transaction(true, connection -> {
-            long tournamentId;
-            try (PreparedStatement query = connection.prepareStatement(
-                    "SELECT tournament_id FROM tournament_matches WHERE id = ?")) {
-                query.setLong(1, matchId);
-                try (ResultSet row = query.executeQuery()) {
-                    if (!row.next()) {
-                        throw new IllegalArgumentException("Select an existing match.");
-                    }
-                    tournamentId = row.getLong(1);
+    }
+
+    private static void requireMatchingResult(MatchResult result, PgnGame notation) {
+        if (notation.result() != null && notation.result() != result) {
+            throw new IllegalArgumentException("The PGN result (" + notation.result()
+                    + ") does not match the selected result (" + result
+                    + "). Correct the PGN or the selected result before saving.");
+        }
+    }
+
+    // A null notation means the result-only API must preserve the stored PGN.
+    private TournamentSnapshot saveGame(Connection connection, long matchId, MatchResult result,
+                                        PgnGame submittedNotation) throws SQLException {
+        long tournamentId;
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT tournament_id FROM tournament_matches WHERE id = ?")) {
+            query.setLong(1, matchId);
+            try (ResultSet row = query.executeQuery()) {
+                if (!row.next()) {
+                    throw new IllegalArgumentException("Select an existing match.");
                 }
+                tournamentId = row.getLong(1);
             }
-            TournamentSnapshot snapshot = load(connection, tournamentId);
-            TournamentMatch match = snapshot.matches().stream().filter(item -> item.id() == matchId).findFirst().orElseThrow();
-            if (match.blackUsername() == null) {
-                throw new IllegalArgumentException("A bye is awarded automatically and cannot be edited.");
-            }
-            if (snapshot.tournament().format() == TournamentFormat.SWISS
-                    && match.roundNumber() < snapshot.tournament().currentRound()) {
-                throw new IllegalArgumentException("Earlier Swiss rounds are locked after the next round has been generated.");
-            }
-            try (PreparedStatement update = connection.prepareStatement(
-                    "UPDATE tournament_matches SET result = ? WHERE id = ?")) {
-                update.setString(1, result.name());
-                update.setLong(2, matchId);
-                update.executeUpdate();
-            }
-            return load(connection, tournamentId);
-        });
+        }
+        TournamentSnapshot snapshot = load(connection, tournamentId);
+        TournamentMatch match = snapshot.matches().stream().filter(item -> item.id() == matchId).findFirst().orElseThrow();
+        if (match.blackUsername() == null) {
+            throw new IllegalArgumentException("A bye is awarded automatically and cannot be edited.");
+        }
+        if (snapshot.tournament().format() == TournamentFormat.SWISS
+                && match.roundNumber() < snapshot.tournament().currentRound()
+                && match.result() != result) {
+            throw new IllegalArgumentException("Earlier Swiss rounds are locked after the next round has been generated.");
+        }
+        PgnGame notation = submittedNotation == null ? PgnGame.parse(match.pgn()) : submittedNotation;
+        requireMatchingResult(result, notation);
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE tournament_matches SET result = ?, pgn = ? WHERE id = ?")) {
+            update.setString(1, result.name());
+            update.setString(2, notation.text());
+            update.setLong(3, matchId);
+            update.executeUpdate();
+        }
+        return load(connection, tournamentId);
     }
 
     private void addSwissRound(Connection connection, TournamentSnapshot snapshot, int round) throws SQLException {
@@ -250,7 +278,8 @@ public class TournamentRepository {
                     String result = rows.getString("result");
                     TournamentMatch match = new TournamentMatch(rows.getLong("id"), tournamentId,
                             rows.getInt("round_number"), rows.getString("white_username"),
-                            rows.getString("black_username"), result == null ? null : MatchResult.valueOf(result));
+                            rows.getString("black_username"), result == null ? null : MatchResult.valueOf(result),
+                            rows.getString("pgn"));
                     matches.add(match);
                     PlayerTotals white = totals.get(match.whiteUsername());
                     if (match.blackUsername() == null) {
@@ -314,6 +343,7 @@ public class TournamentRepository {
                         white_username TEXT NOT NULL,
                         black_username TEXT,
                         result TEXT,
+                        pgn TEXT NOT NULL DEFAULT '',
                         pair_first TEXT NOT NULL,
                         pair_second TEXT,
                         UNIQUE (tournament_id, pair_first, pair_second),
@@ -328,6 +358,7 @@ public class TournamentRepository {
                     CREATE UNIQUE INDEX IF NOT EXISTS one_bye_per_player
                     ON tournament_matches(tournament_id, white_username) WHERE black_username IS NULL
                     """);
+            ensurePgnColumn(connection);
             return connection;
         } catch (SQLException exception) {
             try {
@@ -337,6 +368,42 @@ public class TournamentRepository {
             }
             throw exception;
         }
+    }
+
+    private void ensurePgnColumn(Connection connection) throws SQLException {
+        if (hasPgnColumn(connection)) {
+            return;
+        }
+        // Recheck under the database write lock: another process may have migrated
+        // between the first inspection and acquiring this lock.
+        try (Statement migration = connection.createStatement()) {
+            migration.execute("BEGIN IMMEDIATE");
+            try {
+                if (!hasPgnColumn(connection)) {
+                    migration.executeUpdate("ALTER TABLE tournament_matches ADD COLUMN pgn TEXT NOT NULL DEFAULT ''");
+                }
+                migration.execute("COMMIT");
+            } catch (SQLException exception) {
+                try {
+                    migration.execute("ROLLBACK");
+                } catch (SQLException rollback) {
+                    exception.addSuppressed(rollback);
+                }
+                throw exception;
+            }
+        }
+    }
+
+    private boolean hasPgnColumn(Connection connection) throws SQLException {
+        try (Statement query = connection.createStatement();
+             ResultSet columns = query.executeQuery("PRAGMA table_info(tournament_matches)")) {
+            while (columns.next()) {
+                if ("pgn".equals(columns.getString("name"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private <T> T transaction(boolean write, SqlOperation<T> operation) throws SQLException {
