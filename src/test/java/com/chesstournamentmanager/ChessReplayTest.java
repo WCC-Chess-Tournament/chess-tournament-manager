@@ -13,10 +13,11 @@ class ChessReplayTest {
         var game = ChessReplay.parsePgn("1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 1-0");
         assertEquals(7, game.positions.size());
         assertEquals(List.of("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), game.sans);
-        assertEquals('P', game.positions.getFirst().b[6][4]);
-        assertEquals(' ', game.positions.getLast().b[6][4]);
-        assertEquals('P', game.positions.getLast().b[4][4]);
-        assertEquals('B', game.positions.getLast().b[3][1]);
+        assertEquals('P', game.positions.get(0).b[6][4]);
+        var end = game.positions.get(game.positions.size() - 1);
+        assertEquals(' ', end.b[6][4]);
+        assertEquals('P', end.b[4][4]);
+        assertEquals('B', end.b[3][1]);
         assertEquals("1-0", game.headers.get("Result"));
     }
 
@@ -34,7 +35,7 @@ class ChessReplayTest {
     @Test
     void replaysBothKingSideCastles() {
         var game = ChessReplay.parsePgn("1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.O-O Nf6 5.d3 0-0 *");
-        var end = game.positions.getLast();
+        var end = game.positions.get(game.positions.size() - 1);
         assertEquals('K', end.b[7][6]);
         assertEquals('R', end.b[7][5]);
         assertEquals('k', end.b[0][6]);
@@ -46,7 +47,7 @@ class ChessReplayTest {
     @Test
     void replaysBothQueenSideCastles() {
         var game = ChessReplay.parsePgn("1.d4 d5 2.Nc3 Nc6 3.Bf4 Bf5 4.Qd2 Qd7 5.O-O-O O-O-O *");
-        var end = game.positions.getLast();
+        var end = game.positions.get(game.positions.size() - 1);
         assertEquals('K', end.b[7][2]);
         assertEquals('R', end.b[7][3]);
         assertEquals('k', end.b[0][2]);
@@ -60,15 +61,16 @@ class ChessReplayTest {
         assertEquals('P', afterCapture.b[2][3]);
         assertEquals(' ', afterCapture.b[3][3]);
         assertEquals(' ', afterCapture.b[3][4]);
-        assertEquals('p', game.positions.getLast().b[2][3]);
+        assertEquals('p', game.positions.get(game.positions.size() - 1).b[2][3]);
     }
 
     @Test
     void replaysPromotionAndUnderpromotion() {
         var game = ChessReplay.parsePgn("1.a4 h5 2.a5 h4 3.a6 h3 4.axb7 hxg2 5.bxa8=N gxh1=Q *");
-        assertEquals('N', game.positions.getLast().b[0][0]);
-        assertEquals('q', game.positions.getLast().b[7][7]);
-        assertEquals('R', game.positions.getFirst().b[7][7]);
+        var end = game.positions.get(game.positions.size() - 1);
+        assertEquals('N', end.b[0][0]);
+        assertEquals('q', end.b[7][7]);
+        assertEquals('R', game.positions.get(0).b[7][7]);
     }
 
     @Test

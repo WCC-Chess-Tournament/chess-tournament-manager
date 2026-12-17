@@ -4,10 +4,14 @@ JavaFX desktop app for managing a chess tournament.
 
 ## Run locally
 
-Install JDK 21 and set `JAVA_HOME` to its installation directory. From the
-repository root, run:
+Set `JAVA_HOME` to the installation directory of JDK 18 or JDK 21. The project
+targets Java 18 and Maven supplies JavaFX 21.0.6. In an IDE, select the same JDK
+for the project and the Maven runner, then reload the Maven project.
+
+From the repository root, check the JDK Maven is using and launch the app:
 
 ```powershell
+.\mvnw.cmd -v
 .\mvnw.cmd clean javafx:run
 ```
 

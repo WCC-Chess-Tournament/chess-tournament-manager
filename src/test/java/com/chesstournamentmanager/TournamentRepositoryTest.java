@@ -62,7 +62,7 @@ class TournamentRepositoryTest {
         players(2);
         TournamentRepository repository = repository();
         TournamentSnapshot initial = repository.start("Final", TournamentFormat.ROUND_ROBIN, 0);
-        TournamentMatch match = initial.matches().getFirst();
+        TournamentMatch match = initial.matches().get(0);
         TournamentSnapshot whiteWins = repository.saveResult(match.id(), MatchResult.WHITE_WIN);
         assertEquals(2, standing(whiteWins, match.whiteUsername()).scoreHalfPoints());
         assertEquals(1, standing(whiteWins, match.whiteUsername()).wins());
@@ -88,7 +88,7 @@ class TournamentRepositoryTest {
         players(3);
         TournamentRepository repository = repository();
         TournamentSnapshot first = repository.start("First", TournamentFormat.ROUND_ROBIN, 0);
-        TournamentMatch match = first.matches().getFirst();
+        TournamentMatch match = first.matches().get(0);
         first = repository.saveResult(match.id(), MatchResult.WHITE_WIN);
         new PlayerRepository(database()).register("Late Arrival", "late");
         TournamentSnapshot second = repository.start("Second", TournamentFormat.ROUND_ROBIN, 0);
@@ -120,7 +120,7 @@ class TournamentRepositoryTest {
         assertEquals(1, snapshot.tournament().currentRound());
         assertEquals(2, snapshot.matches().size());
         assertThrows(IllegalArgumentException.class, () -> repository.generateNextRound(id));
-        long firstMatch = snapshot.matches().getFirst().id();
+        long firstMatch = snapshot.matches().get(0).id();
         for (int round = 1; round <= 3; round++) {
             snapshot = finishPending(repository, snapshot);
             if (round < 3) {
@@ -151,7 +151,7 @@ class TournamentRepositoryTest {
             List<TournamentMatch> byes = snapshot.matches().stream()
                     .filter(match -> match.roundNumber() == currentRound && match.blackUsername() == null).toList();
             assertEquals(1, byes.size());
-            TournamentMatch bye = byes.getFirst();
+            TournamentMatch bye = byes.get(0);
             assertEquals(MatchResult.BYE, bye.result());
             assertTrue(byeRecipients.add(bye.whiteUsername()));
             assertThrows(IllegalArgumentException.class, () -> repository.saveResult(bye.id(), MatchResult.DRAW));
@@ -178,7 +178,7 @@ class TournamentRepositoryTest {
         players(2);
         TournamentRepository repository = repository();
         TournamentSnapshot snapshot = repository.start("Club", TournamentFormat.ROUND_ROBIN, 0);
-        long match = snapshot.matches().getFirst().id();
+        long match = snapshot.matches().get(0).id();
         assertThrows(IllegalArgumentException.class, () -> repository.load(999));
         assertThrows(IllegalArgumentException.class, () -> repository.saveResult(999, MatchResult.DRAW));
         assertThrows(IllegalArgumentException.class, () -> repository.saveResult(match, null));
@@ -194,11 +194,14 @@ class TournamentRepositoryTest {
         TournamentSnapshot finished = finishPending(repository, initial);
         long id = finished.tournament().id();
         CountDownLatch gate = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        var pool = Executors.newFixedThreadPool(2);
+        try {
             var first = pool.submit(() -> requestRoundAfter(gate, id));
             var second = pool.submit(() -> requestRoundAfter(gate, id));
             gate.countDown();
             assertNotEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
         }
         TournamentSnapshot saved = repository.load(id);
         assertEquals(2, saved.tournament().currentRound());

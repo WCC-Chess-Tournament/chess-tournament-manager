@@ -396,7 +396,7 @@ public class TournamentControlView {
             int count = players.findAll().size();
             List<Tournament> saved = tournaments.findAll();
             Tournament selected = saved.stream().filter(t -> selectedId != null && t.id() == selectedId)
-                    .findFirst().orElse(saved.isEmpty() ? null : saved.getFirst());
+                    .findFirst().orElse(saved.isEmpty() ? null : saved.get(0));
             return new Overview(count, saved, selected == null ? null : tournaments.load(selected.id()));
         }, overview -> {
             registeredCount.set(overview.playerCount());
@@ -442,13 +442,13 @@ public class TournamentControlView {
             if (tournamentChoice.getItems().get(i).id() == tournament.id()) existing = i;
         }
         if (existing >= 0) tournamentChoice.getItems().set(existing, tournament);
-        else tournamentChoice.getItems().addFirst(tournament);
+        else tournamentChoice.getItems().add(0, tournament);
         tournamentChoice.setValue(tournament);
         String chosenPlayer = playerChoice.getValue();
         playerChoice.getItems().setAll(result.standings().stream().map(Standing::username).sorted().toList());
         playerChoice.setValue(canonicalPlayer(chosenPlayer));
         if (playerChoice.getValue() == null && !playerChoice.getItems().isEmpty()) {
-            playerChoice.setValue(playerChoice.getItems().getFirst());
+            playerChoice.setValue(playerChoice.getItems().get(0));
         }
         matches.getItems().setAll(result.matches());
         matches.sort();

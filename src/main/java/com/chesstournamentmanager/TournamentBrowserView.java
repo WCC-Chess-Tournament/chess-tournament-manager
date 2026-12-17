@@ -210,7 +210,7 @@ public class TournamentBrowserView {
             tournamentChoice.getItems().setAll(data.tournaments().stream().map(TournamentSnapshot::tournament).toList());
             Tournament selected = tournamentChoice.getItems().stream()
                     .filter(t -> selectedTournament != null && t.id() == selectedTournament).findFirst()
-                    .orElse(tournamentChoice.getItems().isEmpty() ? null : tournamentChoice.getItems().getFirst());
+                    .orElse(tournamentChoice.getItems().isEmpty() ? null : tournamentChoice.getItems().get(0));
             tournamentChoice.setValue(selected);
             updating = false;
             showTournament(selected);

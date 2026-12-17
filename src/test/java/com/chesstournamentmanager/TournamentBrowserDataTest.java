@@ -20,7 +20,7 @@ class TournamentBrowserDataTest {
         players.register("Bob Lee", "Bob");
         TournamentRepository repository = tournaments();
         TournamentSnapshot first = repository.start("First event", TournamentFormat.ROUND_ROBIN, 0);
-        TournamentMatch firstGame = first.matches().getFirst();
+        TournamentMatch firstGame = first.matches().get(0);
         repository.saveGame(firstGame.id(), resultForWinner(firstGame, "Bob"), "1. e4 e5 *");
 
         players.register("Carol Jones", "Carol");
@@ -42,11 +42,11 @@ class TournamentBrowserDataTest {
         assertEquals(1, alice.losses());
         assertEquals(0, alice.byes());
         assertEquals(List.of("Draw", "Loss"), alice.pastResults().stream().map(TournamentBrowserData.PlayerGame::outcome).toList());
-        assertEquals("Bob", alice.pastResults().getFirst().opponent().username());
-        assertEquals("", alice.pastResults().getFirst().game().match().pgn());
-        assertEquals("1. e4 e5 *", alice.pastResults().getLast().game().match().pgn());
+        assertEquals("Bob", alice.pastResults().get(0).opponent().username());
+        assertEquals("", alice.pastResults().get(0).game().match().pgn());
+        assertEquals("1. e4 e5 *", alice.pastResults().get(1).game().match().pgn());
         assertEquals(1, alice.upcomingGames().size());
-        assertEquals("Carol", alice.upcomingGames().getFirst().opponent().username());
+        assertEquals("Carol", alice.upcomingGames().get(0).opponent().username());
         assertEquals(2, data.pendingGames(second.tournament().id()).size());
         assertTrue(data.pendingGames(first.tournament().id()).isEmpty());
         assertTrue(data.pendingGames(999).isEmpty());
@@ -70,7 +70,7 @@ class TournamentBrowserDataTest {
 
         TournamentBrowserData data = TournamentBrowserData.load(players(), tournaments());
         assertEquals(1, data.pendingGames(first.tournament().id()).size());
-        assertEquals(2, data.pendingGames(first.tournament().id()).getFirst().match().roundNumber());
+        assertEquals(2, data.pendingGames(first.tournament().id()).get(0).match().roundNumber());
         int byes = 0, gamesPlayed = 0, pending = 0;
         for (Player player : data.players()) {
             var profile = data.profile(player.username()).orElseThrow();
@@ -93,14 +93,14 @@ class TournamentBrowserDataTest {
         assertEquals(2, byes);
         assertEquals(2, gamesPlayed);
         assertEquals(2, pending);
-        assertEquals(second, data.tournaments().getFirst());
+        assertEquals(second, data.tournaments().get(0));
     }
 
     @Test
     void reloadReflectsResultCorrectionsWithoutMutatingExistingSnapshot() throws Exception {
         players().register("Alice", "Alice");
         players().register("Bob", "Bob");
-        TournamentMatch game = tournaments().start("Club", TournamentFormat.ROUND_ROBIN, 0).matches().getFirst();
+        TournamentMatch game = tournaments().start("Club", TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
         tournaments().saveResult(game.id(), resultForWinner(game, "Alice"));
         TournamentBrowserData before = TournamentBrowserData.load(players(), tournaments());
         tournaments().saveResult(game.id(), MatchResult.DRAW);
@@ -123,7 +123,7 @@ class TournamentBrowserDataTest {
         var alex = data.profile("ALEX").orElseThrow();
         assertEquals("Current name", alex.player().fullName());
         assertEquals(1, alex.losses());
-        assertEquals("Old name", alex.pastResults().getFirst().game().white().fullName());
+        assertEquals("Old name", alex.pastResults().get(0).game().white().fullName());
         assertEquals(1, data.profile("gone").orElseThrow().wins());
     }
 
@@ -165,7 +165,7 @@ class TournamentBrowserDataTest {
         assertEquals(1, data.players().size());
         assertTrue(data.tournaments().isEmpty());
         assertThrows(UnsupportedOperationException.class, () -> data.players().clear());
-        assertThrows(UnsupportedOperationException.class, () -> data.tournaments().add(snapshots.getFirst()));
+        assertThrows(UnsupportedOperationException.class, () -> data.tournaments().add(snapshots.get(0)));
         var profile = data.profile("alice").orElseThrow();
         assertThrows(UnsupportedOperationException.class, () -> profile.pastResults().add(null));
         assertThrows(UnsupportedOperationException.class, () -> profile.upcomingGames().add(null));

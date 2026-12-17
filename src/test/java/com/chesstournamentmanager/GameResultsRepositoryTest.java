@@ -21,7 +21,7 @@ class GameResultsRepositoryTest {
     @Test
     void savesResultWithoutPgnAndCorrectsScoreWithoutDoubleCounting() throws Exception {
         TournamentRepository repository = repository();
-        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().getFirst();
+        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
 
         TournamentSnapshot win = repository.saveGame(match.id(), MatchResult.WHITE_WIN, "");
         assertEquals("", game(win, match.id()).pgn());
@@ -46,7 +46,7 @@ class GameResultsRepositoryTest {
 
     @Test
     void preservesPgnAcrossRestartAndResultOnlySaves() throws Exception {
-        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().getFirst();
+        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
         String input = "[Event \"Club\"]\r\n[Result \"1-0\"]\r\n\r\n1. e4 e5 2. Nf3 Nc6 1-0";
         TournamentSnapshot saved = repository().saveGame(match.id(), MatchResult.WHITE_WIN, input);
         String expected = input.replace("\r\n", "\n");
@@ -59,7 +59,7 @@ class GameResultsRepositoryTest {
 
     @Test
     void unknownPgnOutcomeLeavesTheExplicitResultInCharge() throws Exception {
-        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().getFirst();
+        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
 
         TournamentSnapshot saved = repository().saveGame(match.id(), MatchResult.DRAW, "1. d4 d5 *");
 
@@ -70,7 +70,7 @@ class GameResultsRepositoryTest {
 
     @Test
     void contradictoryOrMalformedPgnDoesNotChangeStoredGameOrScores() throws Exception {
-        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().getFirst();
+        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
         TournamentSnapshot saved = repository().saveGame(match.id(), MatchResult.WHITE_WIN, "1. e4 e5 1-0");
 
         IllegalArgumentException conflict = assertThrows(IllegalArgumentException.class,
@@ -85,7 +85,7 @@ class GameResultsRepositoryTest {
 
     @Test
     void canClearNotationAndCorrectAnOutcomeTogether() throws Exception {
-        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().getFirst();
+        TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
         repository().saveGame(match.id(), MatchResult.WHITE_WIN, "1. e4 e5 1-0");
 
         TournamentSnapshot corrected = repository().saveGame(match.id(), MatchResult.DRAW, "");
@@ -98,7 +98,7 @@ class GameResultsRepositoryTest {
     @Test
     void earlierSwissResultsStayLockedButTheirPgnCanBeUpdatedOrCleared() throws Exception {
         TournamentSnapshot initial = start(4, TournamentFormat.SWISS, 3);
-        TournamentMatch old = initial.matches().getFirst();
+        TournamentMatch old = initial.matches().get(0);
         for (TournamentMatch match : initial.matches()) {
             repository().saveResult(match.id(), MatchResult.DRAW);
         }
@@ -132,8 +132,8 @@ class GameResultsRepositoryTest {
     void migratesOldDatabaseWithoutLosingResultsAndIsSafeToReopen() throws Exception {
         createLegacyDatabase();
         TournamentSnapshot legacy = repository().load(1);
-        assertEquals("", legacy.matches().getFirst().pgn());
-        assertEquals(MatchResult.WHITE_WIN, legacy.matches().getFirst().result());
+        assertEquals("", legacy.matches().get(0).pgn());
+        assertEquals(MatchResult.WHITE_WIN, legacy.matches().get(0).result());
         assertEquals(2, standing(legacy, "alice").scoreHalfPoints());
         assertTrue(legacy.tournament().complete());
 
@@ -147,14 +147,17 @@ class GameResultsRepositoryTest {
     void concurrentOpenersMigrateTheOldSchemaExactlyOnce() throws Exception {
         createLegacyDatabase();
         CountDownLatch gate = new CountDownLatch(1);
-        try (var workers = Executors.newFixedThreadPool(2)) {
+        var workers = Executors.newFixedThreadPool(2);
+        try {
             var first = workers.submit(() -> { gate.await(); return repository().load(1); });
             var second = workers.submit(() -> { gate.await(); return repository().load(1); });
             gate.countDown();
             assertEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+        } finally {
+            workers.shutdownNow();
         }
         assertEquals(1, pgnColumnCount());
-        assertEquals(MatchResult.WHITE_WIN, repository().load(1).matches().getFirst().result());
+        assertEquals(MatchResult.WHITE_WIN, repository().load(1).matches().get(0).result());
     }
 
     private TournamentSnapshot start(int playerCount, TournamentFormat format, int rounds) throws Exception {
