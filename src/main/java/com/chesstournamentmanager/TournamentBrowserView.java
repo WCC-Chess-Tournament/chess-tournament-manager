@@ -14,6 +14,7 @@ import javafx.util.StringConverter;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
@@ -89,7 +90,7 @@ public class TournamentBrowserView {
         this.tournaments = tournaments;
         root.setId("tournament-browser");
         root.getStyleClass().add("browser-screen");
-        root.getStylesheets().add(getClass().getResource("tournament-browser.css").toExternalForm());
+        root.getStylesheets().add(Objects.requireNonNull(getClass().getResource("tournament-browser.css")).toExternalForm());
         Label title = new Label("Follow the tournament");
         title.getStyleClass().add("screen-title");
         Button refresh = new Button("Refresh");
@@ -309,7 +310,7 @@ public class TournamentBrowserView {
                 .filter(item -> item.tournament().id() == tournament.id()).findFirst().orElse(null);
         scoreboard.getItems().setAll(snapshot == null ? List.of() : snapshot.standings());
         scoreboard.sort();
-        nextGames.getItems().setAll(snapshot == null ? List.of() : data.pendingGames(tournament.id()));
+        nextGames.getItems().setAll(snapshot == null ? List.of() : data.pendingGames(Objects.requireNonNull(tournament).id()));
         nextGames.sort();
         byeHelp.setText("");
         if (snapshot == null) {
@@ -317,7 +318,7 @@ public class TournamentBrowserView {
             nextHelp.setText("Games will appear after an administrator starts a tournament.");
             return;
         }
-        tournamentSummary.setText(tournament.playerCount() + " players · " + tournament.format()
+        tournamentSummary.setText(Objects.requireNonNull(tournament).playerCount() + " players · " + tournament.format()
                 + (tournament.complete() ? " · Complete" : " · In progress")
                 + ". Scoreboard and next games follow this selection; player profiles include all tournaments.");
         if (tournament.format() == TournamentFormat.ROUND_ROBIN) {
