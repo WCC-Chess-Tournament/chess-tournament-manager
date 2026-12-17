@@ -7,18 +7,12 @@ import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
-import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
-import javafx.stage.FileChooser;
-
-import java.io.File;
 
 public class DashboardView {
 
@@ -78,56 +72,14 @@ public class DashboardView {
                 tournamentView.refresh();
             }
         });
-        Tab analysisTab = new Tab("Game Review & Analysis", buildAnalysisTab());
-        Tab exportTab = new Tab("PGN Exporter", buildExportTab());
+        RecordedGamesView recorded = new RecordedGamesView(playerRepository, tournamentRepository);
+        Tab reviewTab = new Tab("Game Review & PGN Export", recorded.getRoot());
+        reviewTab.setOnSelectionChanged(event -> {
+            if (reviewTab.isSelected()) recorded.refresh();
+        });
 
-        tabPane.getTabs().addAll(browseTab, rosterTab, controlTab, analysisTab, exportTab);
+        tabPane.getTabs().addAll(browseTab, rosterTab, controlTab, reviewTab);
         return tabPane;
-    }
-
-    private VBox buildAnalysisTab() {
-        ListView<String> matchList = new ListView<>();
-        Button analyzeButton = new Button("Run Post-Event Analysis");
-        ProgressBar progressBar = new ProgressBar(0);
-        progressBar.setPrefWidth(260);
-
-        Label analysisSummary = new Label("Select a completed match to run Stockfish UCI analysis.");
-
-        analyzeButton.setOnAction(e -> {
-            // TODO: Launch a javafx.concurrent.Task running Stockfish via ProcessBuilder
-            // and bind progressBar.progressProperty() to the task
-            progressBar.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
-            analysisSummary.setText("Queued Stockfish analysis task...");
-        });
-
-        HBox actionRow = new HBox(12, analyzeButton, progressBar);
-        actionRow.setAlignment(Pos.CENTER_LEFT);
-
-        VBox box = new VBox(12, new Label("Completed Matches:"), matchList, actionRow, analysisSummary);
-        box.setPadding(new Insets(16));
-        return box;
-    }
-
-    private VBox buildExportTab() {
-        ListView<String> exportableMatches = new ListView<>();
-        Button exportButton = new Button("Export PGN File");
-        Label exportStatus = new Label();
-
-        exportButton.setOnAction(e -> {
-            FileChooser fileChooser = new FileChooser();
-            fileChooser.setTitle("Save Match PGN");
-            fileChooser.setInitialFileName("match.pgn");
-            fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PGN Files", "*.pgn"));
-            File target = fileChooser.showSaveDialog(root.getScene().getWindow());
-            if (target != null) {
-                // TODO: Format PGN headers, moves, and engine annotations from SQLite and write to target
-                exportStatus.setText("Ready to write PGN to: " + target.getAbsolutePath());
-            }
-        });
-
-        VBox box = new VBox(12, new Label("Select Match to Export:"), exportableMatches, exportButton, exportStatus);
-        box.setPadding(new Insets(16));
-        return box;
     }
 
     public Parent getRoot() {
