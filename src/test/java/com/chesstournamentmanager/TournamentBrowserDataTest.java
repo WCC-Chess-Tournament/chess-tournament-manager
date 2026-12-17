@@ -9,10 +9,23 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Checks how {@link TournamentBrowserData} combines registration identities, frozen rosters and
+ * saved results.
+ */
 class TournamentBrowserDataTest {
+    /** Creates a browser fixture whose repositories share one temporary database per test. */
+    TournamentBrowserDataTest() { }
+
+    /** Isolated directory supplied by JUnit for each test. */
     @TempDir
     Path directory;
 
+    /**
+     * Combines results for both colors across tournaments and includes a late registration with no games.
+     *
+     * @throws Exception if the test data cannot be saved or reloaded
+     */
     @Test
     void combinesHistoryAcrossTournamentsAndIncludesPlayersWithoutGames() throws Exception {
         PlayerRepository players = players();
@@ -59,6 +72,11 @@ class TournamentBrowserDataTest {
         assertEquals(1, data.profile("Bob").orElseThrow().wins());
     }
 
+    /**
+     * Counts a Swiss bye in the player's history without inflating games played or pending pairings.
+     *
+     * @throws Exception if the test data cannot be saved or reloaded
+     */
     @Test
     void byesAreHistoryButNotPlayedGamesOrUpcomingOpponents() throws Exception {
         for (String name : List.of("Alice", "Bob", "Carol")) players().register(name, name);
@@ -96,6 +114,12 @@ class TournamentBrowserDataTest {
         assertEquals(second, data.tournaments().get(0));
     }
 
+    /**
+     * Checks that a fresh read sees a corrected result while the earlier browser snapshot remains
+     * unchanged.
+     *
+     * @throws Exception if the test data cannot be saved or reloaded
+     */
     @Test
     void reloadReflectsResultCorrectionsWithoutMutatingExistingSnapshot() throws Exception {
         players().register("Alice", "Alice");
@@ -114,6 +138,12 @@ class TournamentBrowserDataTest {
         assertEquals(1, updated.pastResults().size());
     }
 
+    /**
+     * Distinguishes games in identically named tournaments and reflects changed or removed PGN after
+     * reload.
+     *
+     * @throws Exception if the test data cannot be saved or reloaded
+     */
     @Test
     void recordedGamesListsEachSavedGameOnceAndReloadsCorrectionsAndClearedPgn() throws Exception {
         var players = players();
@@ -145,6 +175,7 @@ class TournamentBrowserDataTest {
         assertEquals("1. Nf3 d5 1-0", refreshed.get(0).match().pgn());
     }
 
+    /** Prefers the current registration name in the directory and preserves historical names on past games. */
     @Test
     void historicalPlayersRemainDiscoverableAndCurrentRegistrationNamesTakePrecedence() {
         TournamentSnapshot old = snapshot(1, List.of(new Player("Old name", "aLEX"), new Player("Former player", "Gone")),
@@ -158,6 +189,10 @@ class TournamentBrowserDataTest {
         assertEquals(1, data.profile("gone").orElseThrow().wins());
     }
 
+    /**
+     * Distinguishes dotted and plain lowercase i using the same locale-independent conversion as
+     * registration.
+     */
     @Test
     void unicodeUsernameIdentityUsesTheRegistrationRuleRatherThanEqualsIgnoreCase() {
         // Locale.ROOT lowercases capital dotted I to i + combining dot; plain i remains distinct.
@@ -173,6 +208,11 @@ class TournamentBrowserDataTest {
         assertEquals(0, data.profile("i").orElseThrow().wins());
     }
 
+    /**
+     * Checks the empty database and a roster with no tournaments.
+     *
+     * @throws Exception if the test data cannot be saved or reloaded
+     */
     @Test
     void noTournamentsAndNoPlayersProduceUsableEmptyViews() throws Exception {
         TournamentBrowserData empty = TournamentBrowserData.load(players(), tournaments());
@@ -186,6 +226,7 @@ class TournamentBrowserDataTest {
         assertEquals(0, registrationsOnly.profile("first").orElseThrow().played());
     }
 
+    /** Checks that mutating a caller's source lists cannot change the browser's published collections. */
     @Test
     void returnedCollectionsAndInputSnapshotsCannotBeMutatedThroughTheBrowserData() {
         List<Player> registrations = new ArrayList<>(List.of(new Player("Alice", "alice")));
@@ -202,19 +243,43 @@ class TournamentBrowserDataTest {
         assertThrows(UnsupportedOperationException.class, () -> profile.upcomingGames().add(null));
     }
 
+    /**
+     * Builds a historical roster with zeroed totals for identity tests.
+     *
+     * @param id tournament identifier
+     * @param roster player identities at the time of the event
+     * @param games saved games for this event
+     * @return a Round Robin snapshot
+     */
     private TournamentSnapshot snapshot(long id, List<Player> roster, List<TournamentMatch> games) {
         return new TournamentSnapshot(new Tournament(id, "Event " + id, TournamentFormat.ROUND_ROBIN, 0, 0, false, roster.size()),
                 roster.stream().map(player -> new Standing(player.username(), player.fullName(), 0, 0, 0, 0, 0, 0, 0, 0)).toList(), games);
     }
 
+    /**
+     * Checks either side of a pairing, allowing an absent Black player.
+     *
+     * @param match game or bye to examine
+     * @param username player being located
+     * @return whether the player appears in the match
+     */
     private boolean involves(TournamentMatch match, String username) {
         return username.equals(match.whiteUsername()) || username.equals(match.blackUsername());
     }
 
+    /**
+     * Converts the chosen winner into a color-specific result.
+     *
+     * @param match pairing being scored
+     * @param username username of the winning participant
+     * @return the win result for that player's color
+     */
     private MatchResult resultForWinner(TournamentMatch match, String username) {
         return match.whiteUsername().equals(username) ? MatchResult.WHITE_WIN : MatchResult.BLACK_WIN;
     }
 
+    /** {@return a registration repository sharing the browser's test database} */
     private PlayerRepository players() { return new PlayerRepository(directory.resolve("browser.db")); }
+    /** {@return a tournament repository sharing the browser's test database} */
     private TournamentRepository tournaments() { return new TournamentRepository(directory.resolve("browser.db")); }
 }

@@ -7,17 +7,40 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * A single PGN game with structural validation and an optional recorded outcome.
- * This checks PGN/SAN syntax, not whether the moves are legal on a chess board.
+ * A single Portable Game Notation (PGN) record and its declared outcome.
+ * Use {@link #parse(String)} to validate input before storing it. A direct
+ * record constructor call performs no validation. The parser checks notation
+ * structure, while {@link ChessReplay} resolves the main line on the board.
+ *
+ * @param text normalized PGN, or the empty string for a result without notation
+ * @param result the outcome declared by the PGN, or {@code null} for an empty
+ *               record or an unknown result marked {@code *}
  */
 public record PgnGame(String text, MatchResult result) {
+    /** Maximum number of UTF-16 code units accepted before normalizing the input. */
     public static final int MAX_LENGTH = 1_000_000;
 
+    /**
+     * Recognizes supported Standard Algebraic Notation (SAN) token shapes,
+     * including disambiguation, castling, promotion and annotation suffixes.
+     */
     private static final Pattern SAN = Pattern.compile(
             "(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN](?:[a-h][1-8]?|[1-8])?x?[a-h][1-8]"
                     + "|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)"
                     + "(?:\\+\\+|[+#])?(?:!!|\\?\\?|!\\?|\\?!|!|\\?)?");
 
+    /**
+     * Normalizes line endings, strips outer whitespace and removes a leading
+     * byte order mark. Nonblank input must contain one game ending in
+     * {@code 1-0}, {@code 0-1}, {@code 1/2-1/2} or {@code *}. A {@code Result}
+     * header, when present, must agree with that marker. Comments, annotations
+     * and variations remain part of the returned text.
+     *
+     * @param input PGN with or without headers, or {@code null} if no moves were supplied
+     * @return the normalized record and declared result, with an empty record for blank input
+     * @throws IllegalArgumentException if the input exceeds {@link #MAX_LENGTH},
+     *         contains malformed notation or has inconsistent result markers
+     */
     public static PgnGame parse(String input) {
         if (input == null) return new PgnGame("", null);
         if (input.length() > MAX_LENGTH) {
@@ -30,19 +53,42 @@ public record PgnGame(String text, MatchResult result) {
         return new Parser(text).parse();
     }
 
+    /**
+     * Validates one normalized game in a single pass. Each open variation has
+     * its own move state so that a result inside a variation cannot decide the game.
+     */
     private static final class Parser {
+        /** Normalized input, retained unchanged for storage and later export. */
         private final String text;
+        /** Decoded tag pairs used to detect duplicates and check the declared result. */
         private final Map<String, String> tags = new HashMap<>();
+        /** Open parenthesized lines, with the innermost at the head of the stack. */
         private final Deque<Variation> variations = new ArrayDeque<>();
+        /** State of the game outside any parenthesized alternative. */
         private final Variation mainLine = new Variation();
+        /** Index of the next unread character in {@link #text}. */
         private int position;
+        /** Whether the first movetext token has closed the header section. */
         private boolean movetextStarted;
+        /** Main-line termination marker, or {@code null} until one is encountered. */
         private String termination;
 
+        /**
+         * Prepares to validate nonempty notation from its first character.
+         *
+         * @param text normalized PGN from {@link PgnGame#parse(String)}
+         */
         private Parser(String text) {
             this.text = text;
         }
 
+        /**
+         * Checks the ordering and nesting of headers, moves, annotations and
+         * variations, then reconciles the result header with the main-line marker.
+         *
+         * @return the input text paired with the outcome of the main line
+         * @throws IllegalArgumentException if the game is incomplete, malformed or followed by a second record
+         */
         private PgnGame parse() {
             while (true) {
                 skipTrivia();
@@ -97,6 +143,12 @@ public record PgnGame(String text, MatchResult result) {
             });
         }
 
+        /**
+         * Consumes a bracketed name and quoted value, decoding escaped quotes
+         * and backslashes before storing the pair.
+         *
+         * @throws IllegalArgumentException if the tag is malformed, repeated or declares an unknown result token
+         */
         private void readTag() {
             position++;
             skipTrivia();
@@ -143,6 +195,11 @@ public record PgnGame(String text, MatchResult result) {
             }
         }
 
+        /**
+         * Consumes a numeric annotation glyph such as {@code $1} following a move.
+         *
+         * @throws IllegalArgumentException if the annotation is misplaced or lacks a number from 0 to 255
+         */
         private void readNag() {
             if (!current().hasMove || current().numberPending || current().terminated) {
                 throw invalid("A numeric annotation must follow a move.");
@@ -157,6 +214,12 @@ public record PgnGame(String text, MatchResult result) {
             if (position == start) throw invalid("A numeric annotation needs digits after $.");
         }
 
+        /**
+         * Advances the active line by a move number, SAN move or result marker.
+         * A marker in the main line determines the record's declared outcome.
+         *
+         * @throws IllegalArgumentException if the token is unrecognized or out of sequence
+         */
         private void readMovetextToken() {
             int start = position;
             if (text.charAt(position) == '*') {
@@ -187,6 +250,12 @@ public record PgnGame(String text, MatchResult result) {
             }
         }
 
+        /**
+         * Skips whitespace, brace comments, semicolon comments and lines beginning
+         * with a percent sign while leaving them intact in the stored text.
+         *
+         * @throws IllegalArgumentException if a brace comment has no closing brace
+         */
         private void skipTrivia() {
             while (position < text.length()) {
                 char c = text.charAt(position);
@@ -205,36 +274,84 @@ public record PgnGame(String text, MatchResult result) {
             }
         }
 
+        /**
+         * Identifies which line a token belongs to.
+         *
+         * @return the innermost open variation or the main line when the stack is empty
+         */
         private Variation current() {
             return variations.isEmpty() ? mainLine : variations.peek();
         }
 
+        /**
+         * Builds a validation error suitable for display in the PGN editor.
+         *
+         * @param message the reason the notation was rejected
+         * @return the exception to throw at the validation site
+         */
         private IllegalArgumentException invalid(String message) {
             return new IllegalArgumentException(message);
         }
     }
 
+    /**
+     * Tests for the end of a move token.
+     *
+     * @param c the next character in the input
+     * @return true for whitespace or a separate PGN delimiter
+     */
     private static boolean tokenDelimiter(char c) {
         return Character.isWhitespace(c) || "{}();[]$.\"*".indexOf(c) >= 0;
     }
 
+    /**
+     * Tests the first character of a PGN tag name.
+     *
+     * @param c the candidate character
+     * @return true for an uppercase or lowercase ASCII letter
+     */
     private static boolean asciiLetter(char c) {
         return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
     }
 
+    /**
+     * Tests whether a character can be part of a decimal annotation number.
+     *
+     * @param c the candidate character
+     * @return true for an ASCII digit from zero through nine
+     */
     private static boolean asciiDigit(char c) { return c >= '0' && c <= '9'; }
 
+    /**
+     * Checks the characters following the initial letter of a tag name.
+     *
+     * @param c the candidate character
+     * @return true for an ASCII letter, digit or underscore
+     */
     private static boolean tagCharacter(char c) {
         return asciiLetter(c) || asciiDigit(c) || c == '_';
     }
 
+    /**
+     * Recognizes a PGN game termination marker.
+     *
+     * @param token a header value or movetext token
+     * @return true for a White win, Black win, draw or unknown-result marker
+     */
     private static boolean isResult(String token) {
         return token.equals("1-0") || token.equals("0-1") || token.equals("1/2-1/2") || token.equals("*");
     }
 
+    /** Tracks the syntax of a single line independently of its parent and siblings. */
     private static final class Variation {
+        /** Whether the line contains a move that may carry annotations or alternatives. */
         private boolean hasMove;
+        /** Whether a move number still requires its corresponding move. */
         private boolean numberPending;
+        /** Whether this alternative has already supplied its own result marker. */
         private boolean terminated;
+
+        /** Begins a main line or alternative with no preceding move or pending move number. */
+        private Variation() { }
     }
 }

@@ -16,7 +16,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Exercises the club Swiss pairing rules in {@link SwissPairingService} with controlled scores,
+ * colors and opponent histories.
+ */
 class SwissPairingServiceTest {
+    /** Creates a pairing fixture for an in-memory roster and match history. */
+    SwissPairingServiceTest() { }
+
+    /** Pairs within two equal-score groups and verifies that every participant is covered once. */
     @Test
     void pairsEqualScoresTogetherWhenPossible() {
         List<Standing> players = List.of(player("a", 4), player("b", 4), player("c", 0), player("d", 0));
@@ -27,6 +35,7 @@ class SwissPairingServiceTest {
         assertCoversOnce(players, pairs);
     }
 
+    /** Tests a conflict between equal scores and perfectly balanced color assignments. */
     @Test
     void scoreProximityTakesPriorityOverColorPreferences() {
         List<Standing> players = List.of(
@@ -38,6 +47,7 @@ class SwissPairingServiceTest {
         assertEquals(Set.of(Set.of("a", "b"), Set.of("c", "d")), opponents(pairs));
     }
 
+    /** Excludes a previous opponent even when reversing White and Black would be possible. */
     @Test
     void neverRepeatsOpponentsEvenWithReversedColors() {
         List<Standing> players = List.of(player("a", 2), player("b", 2), player("c", 0), player("d", 0));
@@ -50,6 +60,7 @@ class SwissPairingServiceTest {
         assertCoversOnce(players, pairs);
     }
 
+    /** Constructs a graph in which the first available edge would strand two players. */
     @Test
     void findsACompleteRoundWhenGreedyFirstChoiceWouldGetStuck() {
         List<Standing> players = List.of(player("a", 0), player("b", 0), player("c", 0), player("d", 0));
@@ -61,6 +72,7 @@ class SwissPairingServiceTest {
         assertEquals(Set.of(Set.of("a", "c"), Set.of("b", "d")), opponents(pairs));
     }
 
+    /** Skips a lower-scoring player who has already received a bye. */
     @Test
     void givesByeToLowestScoringEligiblePlayer() {
         List<Standing> players = List.of(
@@ -74,6 +86,7 @@ class SwissPairingServiceTest {
         assertCoversOnce(players, pairs);
     }
 
+    /** Skips the first bye candidate when the remaining players have already met. */
     @Test
     void skipsLowestByeCandidateWhenOthersCannotBePaired() {
         List<Standing> players = List.of(player("a", 0), player("b", 2), player("c", 4));
@@ -87,6 +100,7 @@ class SwissPairingServiceTest {
         assertCoversOnce(players, pairs);
     }
 
+    /** Uses a historical bye to rule out a player whose standing alone suggests eligibility. */
     @Test
     void checksByeHistoryAsWellAsStandings() {
         List<Standing> players = List.of(player("a", 0), player("b", 0), player("c", 0));
@@ -99,6 +113,7 @@ class SwissPairingServiceTest {
         assertNull(bye.blackUsername());
     }
 
+    /** Requires a clear failure when the entire odd roster has already received byes. */
     @Test
     void refusesASecondByeWhenEveryPlayerAlreadyHadOne() {
         List<Standing> players = List.of(
@@ -110,6 +125,7 @@ class SwissPairingServiceTest {
         assertTrue(exception.getMessage().contains("second bye"));
     }
 
+    /** Assigns White to the player with excess Black games when scores are tied. */
     @Test
     void balancesWhiteAndBlackWherePossible() {
         List<Standing> players = List.of(player("a", 0, 0, 2, 0), player("b", 0, 0, 0, 2));
@@ -119,6 +135,7 @@ class SwissPairingServiceTest {
         assertEquals(new SwissPairingService.Pairing("b", "a"), pairs.get(0));
     }
 
+    /** Reverses an odd roster and checks that the ordered pairing result stays the same. */
     @Test
     void pairingIsDeterministicRegardlessOfRosterInputOrder() {
         List<Standing> players = new ArrayList<>(List.of(
@@ -130,6 +147,7 @@ class SwissPairingServiceTest {
         assertEquals(expected, SwissPairingService.pair(players, List.of(), 2));
     }
 
+    /** Leaves two disconnected triangles of possible opponents and checks that no partial round is returned. */
     @Test
     void reportsImpossibleRoundInsteadOfReturningPartialPairs() {
         List<Standing> players = List.of(
@@ -147,6 +165,7 @@ class SwissPairingServiceTest {
         assertThrows(IllegalArgumentException.class, () -> SwissPairingService.pair(players, history, 4));
     }
 
+    /** Requires all 64 players to be paired within the test's time budget. */
     @Test
     void handlesAClubSizedRosterWithoutExponentialSearch() {
         List<Standing> players = new ArrayList<>();
@@ -161,6 +180,7 @@ class SwissPairingServiceTest {
         assertCoversOnce(players, pairs);
     }
 
+    /** Rejects a one-player roster, duplicate usernames and a nonpositive round number. */
     @Test
     void rejectsInvalidRosterAndRound() {
         assertThrows(IllegalArgumentException.class,
@@ -171,18 +191,48 @@ class SwissPairingServiceTest {
                 () -> SwissPairingService.pair(List.of(player("a", 0), player("b", 0)), List.of(), 0));
     }
 
+    /**
+     * Creates a score row with no previous colors or byes.
+     *
+     * @param username unique player identifier
+     * @param score total in half-points
+     * @return a standing for pairing tests
+     */
     private static Standing player(String username, int score) {
         return player(username, score, 0, 0, 0);
     }
 
+    /**
+     * Creates a row with explicit pairing history.
+     *
+     * @param username unique player identifier
+     * @param score total in half-points
+     * @param byes number of prior byes
+     * @param white prior White assignments
+     * @param black prior Black assignments
+     * @return a standing with the specified balance
+     */
     private static Standing player(String username, int score, int byes, int white, int black) {
         return new Standing(username, username, score, white + black, 0, 0, 0, byes, white, black);
     }
 
+    /**
+     * Creates a historical draw that rules out another meeting.
+     *
+     * @param first White's username
+     * @param second Black's username
+     * @return a previous match between the two players
+     */
     private static TournamentMatch match(String first, String second) {
         return new TournamentMatch(1, 1, 1, first, second, MatchResult.DRAW);
     }
 
+    /**
+     * Discards colors and byes for opponent comparisons.
+     *
+     * @param pairs generated round
+     * @return distinct unordered pairs of usernames
+     */
     private static Set<Set<String>> opponents(List<SwissPairingService.Pairing> pairs) {
         Set<Set<String>> opponents = new HashSet<>();
         for (var pair : pairs) {
@@ -193,6 +243,12 @@ class SwissPairingServiceTest {
         return opponents;
     }
 
+    /**
+     * Checks that assignments, including the bye, cover the roster size without duplicates.
+     *
+     * @param players expected tournament roster
+     * @param pairs generated round
+     */
     private static void assertCoversOnce(List<Standing> players, List<SwissPairingService.Pairing> pairs) {
         Set<String> seen = new HashSet<>();
         for (var pair : pairs) {

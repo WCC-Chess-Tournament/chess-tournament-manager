@@ -14,10 +14,23 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Exercises atomic result and notation updates in {@link TournamentRepository}, including
+ * migration from older databases.
+ */
 class GameResultsRepositoryTest {
+    /** Creates a fixture before JUnit supplies a fresh database directory. */
+    GameResultsRepositoryTest() { }
+
+    /** Isolated directory supplied by JUnit for each test. */
     @TempDir
     Path directory;
 
+    /**
+     * Changes one game from a White win to a Black win to a draw and checks that it counts only once.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void savesResultWithoutPgnAndCorrectsScoreWithoutDoubleCounting() throws Exception {
         TournamentRepository repository = repository();
@@ -44,6 +57,11 @@ class GameResultsRepositoryTest {
         assertEquals(draw, repository.saveGame(match.id(), MatchResult.DRAW, ""));
     }
 
+    /**
+     * Reopens the event and checks that a result-only update retains the normalized notation.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void preservesPgnAcrossRestartAndResultOnlySaves() throws Exception {
         TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
@@ -57,6 +75,11 @@ class GameResultsRepositoryTest {
         assertEquals(expected, game(repository().load(match.tournamentId()), match.id()).pgn());
     }
 
+    /**
+     * Verifies that a PGN ending in {@code *} keeps the administrator's explicit result.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void unknownPgnOutcomeLeavesTheExplicitResultInCharge() throws Exception {
         TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
@@ -68,6 +91,11 @@ class GameResultsRepositoryTest {
         assertTrue(saved.standings().stream().allMatch(player -> player.scoreHalfPoints() == 1));
     }
 
+    /**
+     * Checks that invalid notation or a conflicting outcome leaves the saved snapshot intact.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void contradictoryOrMalformedPgnDoesNotChangeStoredGameOrScores() throws Exception {
         TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
@@ -83,6 +111,11 @@ class GameResultsRepositoryTest {
         assertEquals(saved, repository().load(match.tournamentId()));
     }
 
+    /**
+     * Removes a conflicting record and changes the result in a single save.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void canClearNotationAndCorrectAnOutcomeTogether() throws Exception {
         TournamentMatch match = start(2, TournamentFormat.ROUND_ROBIN, 0).matches().get(0);
@@ -95,6 +128,12 @@ class GameResultsRepositoryTest {
         assertEquals(corrected, repository().load(match.tournamentId()));
     }
 
+    /**
+     * Checks that publishing the next Swiss round locks the previous score but still permits notation
+     * edits.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void earlierSwissResultsStayLockedButTheirPgnCanBeUpdatedOrCleared() throws Exception {
         TournamentSnapshot initial = start(4, TournamentFormat.SWISS, 3);
@@ -116,6 +155,11 @@ class GameResultsRepositoryTest {
         assertEquals(withPgn.standings(), cleared.standings());
     }
 
+    /**
+     * Rejects missing game IDs, missing results and attempts to assign or change a bye manually.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void rejectsMissingOutcomesInvalidMatchesAndByeEdits() throws Exception {
         TournamentSnapshot initial = start(3, TournamentFormat.SWISS, 2);
@@ -128,6 +172,11 @@ class GameResultsRepositoryTest {
         assertEquals(initial, repository().load(initial.tournament().id()));
     }
 
+    /**
+     * Opens a database without a PGN column twice and checks the original standings and new notation.
+     *
+     * @throws Exception if the test database cannot be prepared or accessed
+     */
     @Test
     void migratesOldDatabaseWithoutLosingResultsAndIsSafeToReopen() throws Exception {
         createLegacyDatabase();
@@ -143,6 +192,11 @@ class GameResultsRepositoryTest {
         assertEquals(1, pgnColumnCount());
     }
 
+    /**
+     * Starts two readers together and checks that migration adds exactly one column and retains the result.
+     *
+     * @throws Exception if a worker fails or does not finish within the timeout
+     */
     @Test
     void concurrentOpenersMigrateTheOldSchemaExactlyOnce() throws Exception {
         createLegacyDatabase();
@@ -160,12 +214,26 @@ class GameResultsRepositoryTest {
         assertEquals(MatchResult.WHITE_WIN, repository().load(1).matches().get(0).result());
     }
 
+    /**
+     * Registers a numbered roster and starts an event in the isolated database.
+     *
+     * @param playerCount number of players to register
+     * @param format pairing format
+     * @param rounds requested Swiss round limit, ignored for Round Robin
+     * @return the newly started tournament
+     * @throws Exception if registration or tournament creation fails
+     */
     private TournamentSnapshot start(int playerCount, TournamentFormat format, int rounds) throws Exception {
         PlayerRepository players = new PlayerRepository(database());
         for (int i = 0; i < playerCount; i++) players.register("Player " + i, "player" + i);
         return repository().start("Test tournament", format, rounds);
     }
 
+    /**
+     * Creates the pre-PGN tables with one completed game for migration tests.
+     *
+     * @throws Exception if the legacy schema or fixture rows cannot be written
+     */
     private void createLegacyDatabase() throws Exception {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + database());
              Statement sql = connection.createStatement()) {
@@ -178,6 +246,12 @@ class GameResultsRepositoryTest {
         }
     }
 
+    /**
+     * Inspects the match table after one or more migrations.
+     *
+     * @return the number of columns named {@code pgn}
+     * @throws Exception if the table metadata cannot be read
+     */
     private int pgnColumnCount() throws Exception {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + database());
              Statement query = connection.createStatement();
@@ -188,14 +262,34 @@ class GameResultsRepositoryTest {
         }
     }
 
+    /**
+     * Finds a persisted game after a save or reload.
+     *
+     * @param snapshot saved tournament state
+     * @param id expected match identifier
+     * @return the match with that ID
+     */
     private static TournamentMatch game(TournamentSnapshot snapshot, long id) {
         return snapshot.matches().stream().filter(match -> match.id() == id).findFirst().orElseThrow();
     }
 
+    /**
+     * Looks up one score row in a saved snapshot.
+     *
+     * @param snapshot tournament state under test
+     * @param username registered spelling of the player's username
+     * @return the matching standing
+     */
     private static Standing standing(TournamentSnapshot snapshot, String username) {
         return snapshot.standings().stream().filter(player -> player.username().equals(username)).findFirst().orElseThrow();
     }
 
+    /** {@return the SQLite path reserved for this test} */
     private Path database() { return directory.resolve("games.db"); }
+    /**
+     * Opens an independent repository on the same test database.
+     *
+     * @return a fresh tournament repository
+     */
     private TournamentRepository repository() { return new TournamentRepository(database()); }
 }

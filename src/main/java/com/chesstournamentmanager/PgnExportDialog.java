@@ -16,15 +16,34 @@ import java.nio.file.Path;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
-/** Shared save dialog for the game list and player histories. */
+/**
+ * Coordinates PGN export from the recorded games list and player profiles.
+ * The JavaFX application thread handles file choice and feedback. A worker
+ * thread writes the selected record using {@link PgnExport}.
+ */
 final class PgnExportDialog {
+    /** Maps a dialog owner and suggested name to a path, or {@code null} on cancellation. */
     private final BiFunction<Window, String, Path> chooseFile;
+    /** Tracks whether a PGN file write is in progress so controls can prevent duplicate exports. */
     private final SimpleBooleanProperty saving = new SimpleBooleanProperty();
 
+    /**
+     * Creates an export handler with a destination picker.
+     *
+     * @param chooseFile a save dialog or other callback returning a path or {@code null}
+     * @see #chooseFile(Window, String)
+     */
     PgnExportDialog(BiFunction<Window, String, Path> chooseFile) {
         this.chooseFile = chooseFile;
     }
 
+    /**
+     * Opens a native save dialog with the PGN file filter selected.
+     *
+     * @param owner the window requesting the export
+     * @param filename the suggested file name with its extension
+     * @return the user's chosen path, or {@code null} if the dialog was cancelled
+     */
     static Path chooseFile(Window owner, String filename) {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Export game as PGN");
@@ -36,6 +55,16 @@ final class PgnExportDialog {
 
     ReadOnlyBooleanProperty savingProperty() { return saving; }
 
+    /**
+     * Prompts for a destination and starts a background write of the selected game.
+     * If adding the extension points to an existing file, the user is asked to
+     * confirm replacement. Requests are ignored during a write or when the game
+     * has no exportable PGN. Call on the JavaFX application thread.
+     *
+     * @param owner the parent of the save and replacement dialogs
+     * @param game the selected record, or {@code null} for no selection
+     * @param message receives status text and a flag indicating whether it reports an error
+     */
     void export(Window owner, Game game, BiConsumer<String, Boolean> message) {
         if (saving.get() || game == null || !game.hasPgn()) return;
         Path destination;
