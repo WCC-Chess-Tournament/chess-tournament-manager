@@ -40,7 +40,7 @@ database. Registrations survive logout and application restart. The data folder
 is ignored by Git and is local to this computer; it is not shared through GitHub.
 
 Registering a player creates a roster entry, not login credentials. Login remains
-a development mock. Engine analysis and PGN export remain unfinished admin starter screens.
+a development mock.
 
 ## Browse as an ordinary user
 
@@ -68,15 +68,16 @@ and registrations while keeping the selected tournament and player where possibl
 Admins have these same views under **Tournament views**, alongside their existing
 registration and tournament controls. Browsing does not change results or pairings.
 
-### Replay a recorded game
+### Replay or export a recorded game
 
 In a player's past results, select a game with **PGN** in its Moves column and
 choose **Replay game**. This opens the repository's chessboard replay screen
 directly with the saved notation. Step forward/back, jump to the start/end, select
 a move, autoplay, or flip the board. Arrow keys step through moves; Home/End jump
 to the endpoints and Space toggles autoplay. Closing replay stops autoplay.
-**View PGN** opens the original notation for reading or copying. Games without
-recorded moves still count in results, but have no replay button available.
+**View PGN** opens the original notation for reading or copying. **Export PGN…**
+saves a copy to a file. Games without recorded moves still count in results.
+The replay, view and export actions are disabled for those games and for byes.
 
 Replay follows the main line from the standard starting position, skipping
 comments and variations. Castling, en passant, promotions and SAN disambiguation
@@ -88,6 +89,26 @@ claim is correct; an administrator's saved result remains the scoring source.
 
 These views use the same local SQLite database as the admin screens. They do not
 yet provide remote access or synchronize tournament data between computers.
+
+## Review and export games as an admin
+
+1. Open **Game Review & PGN Export**. The list shows each completed game with
+   saved PGN once, including games from tournaments still in progress. Search by
+   tournament name, player name or username. The list reloads when you open the
+   tab or select **Refresh**.
+2. Select a game to preview its saved notation. Choose **Replay game** or
+   double-click the row to open the chessboard. This replaces the unfinished
+   Stockfish action. Replay shows the recorded moves without engine analysis.
+3. Choose **Export PGN…** and pick a destination. The suggested filename includes
+   the game ID and both usernames. The app adds `.pgn` when needed. Cancel to
+   leave files unchanged.
+
+Both the admin tab and player profiles export one game as UTF-8 with the entire
+saved notation, including any headers, comments, variations, annotations and
+original result marker. An export preserves a `*` marker and movetext-only input.
+It does not generate new headers or add analysis. For long games the preview is
+shortened, but replay and export use the full record. A replay error does not
+prevent export. Save any edits in **Tournament Control** before exporting them.
 
 ## Start and manage tournaments
 
@@ -197,4 +218,5 @@ registered players, tournaments, or results.
 Tests use temporary databases and cover registration, tournament persistence,
 Round Robin games and score corrections, Swiss pairing and progression, PGN
 validation and outcome conflicts, migration of existing databases, cross-tournament
-profiles and pending games, and PGN replay positions and rejection cases.
+profiles and pending games, PGN replay positions and rejection cases, recorded
+game selection, and PGN file contents and error handling.

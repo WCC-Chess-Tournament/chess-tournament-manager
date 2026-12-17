@@ -115,6 +115,37 @@ class TournamentBrowserDataTest {
     }
 
     @Test
+    void recordedGamesListsEachSavedGameOnceAndReloadsCorrectionsAndClearedPgn() throws Exception {
+        var players = players();
+        players.register("Alice", "alice");
+        players.register("Bob", "bob");
+        players.register("Carol", "carol");
+        var repository = tournaments();
+        var first = repository.start("Club", TournamentFormat.ROUND_ROBIN, 0);
+        var firstMatch = first.matches().get(0);
+        repository.saveGame(firstMatch.id(), MatchResult.DRAW, "1. e4 e5 *");
+        repository.saveResult(first.matches().get(1).id(), MatchResult.WHITE_WIN);
+        var second = repository.start("Club", TournamentFormat.SWISS, 2);
+        var secondMatch = second.matches().stream().filter(game -> game.blackUsername() != null)
+                .findFirst().orElseThrow();
+        repository.saveGame(secondMatch.id(), MatchResult.BLACK_WIN, "1. d4 d5 0-1");
+
+        var games = TournamentBrowserData.load(players, repository).recordedGames();
+        assertEquals(List.of(secondMatch.id(), firstMatch.id()), games.stream().map(g -> g.match().id()).toList());
+        assertEquals(secondMatch.whiteUsername(), games.get(0).white().username());
+        assertEquals(secondMatch.blackUsername(), games.get(0).black().username());
+        assertEquals("1. d4 d5 0-1", games.get(0).match().pgn());
+        assertEquals("1. e4 e5 *", games.get(1).match().pgn());
+
+        repository.saveGame(secondMatch.id(), MatchResult.BLACK_WIN, "");
+        repository.saveGame(firstMatch.id(), MatchResult.WHITE_WIN, "1. Nf3 d5 1-0");
+        var refreshed = TournamentBrowserData.load(players, repository).recordedGames();
+        assertEquals(1, refreshed.size());
+        assertEquals(firstMatch.id(), refreshed.get(0).match().id());
+        assertEquals("1. Nf3 d5 1-0", refreshed.get(0).match().pgn());
+    }
+
+    @Test
     void historicalPlayersRemainDiscoverableAndCurrentRegistrationNamesTakePrecedence() {
         TournamentSnapshot old = snapshot(1, List.of(new Player("Old name", "aLEX"), new Player("Former player", "Gone")),
                 List.of(new TournamentMatch(1, 1, 0, "aLEX", "Gone", MatchResult.BLACK_WIN, "1. e4 e5 0-1")));

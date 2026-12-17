@@ -60,6 +60,11 @@ public final class TournamentBrowserData {
 
     public List<Player> players() { return players; }
 
+    /** One row per saved game, irrespective of which player is being browsed. */
+    public List<Game> recordedGames() {
+        return games.stream().filter(Game::hasPgn).toList();
+    }
+
     /** All currently generated, unscored real games; no future Swiss pairings are invented. */
     public List<Game> pendingGames(long tournamentId) {
         return games.stream()
@@ -122,7 +127,18 @@ public final class TournamentBrowserData {
     // Match registration's Locale.ROOT identity rule, including non-ASCII usernames.
     private static String key(String username) { return username.strip().toLowerCase(Locale.ROOT); }
 
-    public record Game(Tournament tournament, TournamentMatch match, Player white, Player black) { }
+    public record Game(Tournament tournament, TournamentMatch match, Player white, Player black) {
+        public boolean hasPgn() {
+            return black != null && match.result() != null && match.result() != MatchResult.BYE
+                    && !match.pgn().isBlank();
+        }
+
+        public String title() {
+            return white.username() + " vs " + black.username() + " · " + tournament.name()
+                    + (match.roundNumber() > 0 ? " · Round " + match.roundNumber() : "")
+                    + " · " + match.result();
+        }
+    }
 
     public record PlayerGame(Game game, Player opponent, String color, String outcome) { }
 
