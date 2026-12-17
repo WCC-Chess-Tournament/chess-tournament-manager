@@ -59,7 +59,7 @@ public class DashboardView {
      */
     private HBox buildTopBar() {
         Label userInfo = new Label(
-                "Logged in: " + session.fullName() + " [" + session.role() + "]"
+                "Logged in: " + session.getFullName() + " [" + session.getRole() + "]"
         );
         userInfo.setStyle("-fx-font-weight: bold;");
 
