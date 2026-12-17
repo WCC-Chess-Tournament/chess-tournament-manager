@@ -18,10 +18,24 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Exercises {@link TournamentRepository} across full Round Robin and Swiss events, including
+ * rollback and concurrent round requests.
+ */
 class TournamentRepositoryTest {
+    /** Creates a tournament fixture before JUnit supplies the isolated data directory. */
+    TournamentRepositoryTest() { }
+
+    /** Isolated directory supplied by JUnit for each test. */
     @TempDir
     Path directory;
 
+    /**
+     * Rejects incomplete tournament settings and rosters with fewer than two entries without
+     * persisting an event.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void requiresANameFormatAndAtLeastTwoPlayers() throws SQLException {
         TournamentRepository repository = repository();
@@ -33,6 +47,11 @@ class TournamentRepositoryTest {
         assertTrue(repository.findAll().isEmpty());
     }
 
+    /**
+     * Checks all ten pairings for five players and scores them in reverse creation order.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void roundRobinCreatesEveryUnorderedPairOnceAndAllowsAnyResultOrder() throws SQLException {
         players(5);
@@ -57,6 +76,12 @@ class TournamentRepositoryTest {
         assertThrows(IllegalArgumentException.class, () -> repository.generateNextRound(tournamentId));
     }
 
+    /**
+     * Corrects a single result repeatedly and verifies the half-point totals and game counts for both
+     * players.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void savesWinDrawLossAndCorrectionsWithoutDoubleCounting() throws SQLException {
         players(2);
@@ -83,6 +108,11 @@ class TournamentRepositoryTest {
         assertTrue(draw.tournament().complete());
     }
 
+    /**
+     * Registers a late arrival and reopens two events to check their independent rosters and results.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void freezesRostersAndPersistsIndependentTournamentsAcrossRestart() throws SQLException {
         players(3);
@@ -101,6 +131,11 @@ class TournamentRepositoryTest {
         assertEquals(List.of(second.tournament(), first.tournament()), reopened.findAll());
     }
 
+    /**
+     * Checks the lower and upper Swiss round limits before accepting a one-round event.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void validatesSwissRoundLimitsWithoutLeavingPartialTournaments() throws SQLException {
         players(4);
@@ -111,6 +146,12 @@ class TournamentRepositoryTest {
         assertEquals(1, repository.start("One round", TournamentFormat.SWISS, 1).tournament().roundLimit());
     }
 
+    /**
+     * Scores three full rounds and checks publication gates, earlier score locks and distinct opponent
+     * pairs.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void progressesThroughSwissRoundsWithoutRematchesAndLocksEarlierResults() throws SQLException {
         players(4);
@@ -140,6 +181,11 @@ class TournamentRepositoryTest {
         assertThrows(IllegalArgumentException.class, () -> repository.generateNextRound(id));
     }
 
+    /**
+     * Follows three players through three rounds, each receiving one point for a bye and playing two games.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void oddSwissRosterGetsOnePointByesWithoutRepeatedByesOrFakeWins() throws SQLException {
         players(3);
@@ -173,6 +219,11 @@ class TournamentRepositoryTest {
         }
     }
 
+    /**
+     * Rejects missing tournaments and matches, empty results and administrator-assigned byes.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void rejectsInvalidMatchSelectionsAndManualByes() throws SQLException {
         players(2);
@@ -186,6 +237,11 @@ class TournamentRepositoryTest {
         assertEquals(snapshot, repository.load(snapshot.tournament().id()));
     }
 
+    /**
+     * Releases two round-generation requests together and checks that exactly one publishes the next round.
+     *
+     * @throws Exception if a worker fails or does not finish within the timeout
+     */
     @Test
     void concurrentNextRoundRequestsCannotGenerateTwoRoundsOrDuplicateMatches() throws Exception {
         players(4);
@@ -209,6 +265,11 @@ class TournamentRepositoryTest {
         assertEquals(2, saved.matches().stream().filter(match -> match.result() == null).count());
     }
 
+    /**
+     * Leaves two disjoint odd groups of eligible opponents and checks that the failed round is rolled back.
+     *
+     * @throws SQLException if an unexpected database operation fails
+     */
     @Test
     void failedSwissPairingDoesNotAdvanceOrPartiallyWriteTheNextRound() throws SQLException {
         players(6);
@@ -249,6 +310,14 @@ class TournamentRepositoryTest {
         assertEquals(9, before.matches().size());
     }
 
+    /**
+     * Waits for a shared signal before requesting the next round.
+     *
+     * @param gate latch synchronizing both competing requests
+     * @param id tournament identifier
+     * @return true if the request advanced the event, false if the round was rejected
+     * @throws Exception if waiting or reading the database fails
+     */
     private boolean requestRoundAfter(CountDownLatch gate, long id) throws Exception {
         gate.await();
         try {
@@ -259,6 +328,14 @@ class TournamentRepositoryTest {
         }
     }
 
+    /**
+     * Scores all pending games as draws, leaving completed results and byes alone.
+     *
+     * @param repository store accepting results
+     * @param snapshot tournament state before the draws
+     * @return the last saved snapshot, or the original if no games were pending
+     * @throws SQLException if a result cannot be stored
+     */
     private TournamentSnapshot finishPending(TournamentRepository repository, TournamentSnapshot snapshot) throws SQLException {
         TournamentSnapshot result = snapshot;
         for (TournamentMatch match : snapshot.matches()) {
@@ -269,10 +346,23 @@ class TournamentRepositoryTest {
         return result;
     }
 
+    /**
+     * Looks up one score row in a saved snapshot.
+     *
+     * @param snapshot tournament state under test
+     * @param username registered spelling of the player's username
+     * @return the matching standing
+     */
     private static Standing standing(TournamentSnapshot snapshot, String username) {
         return snapshot.standings().stream().filter(row -> row.username().equals(username)).findFirst().orElseThrow();
     }
 
+    /**
+     * Collects unordered opponent pairs so rematches can be detected across rounds.
+     *
+     * @param matches tournament games and byes
+     * @return unique pairs of real opponents
+     */
     private static Set<Set<String>> pairs(List<TournamentMatch> matches) {
         Set<Set<String>> pairs = new HashSet<>();
         for (TournamentMatch match : matches) {
@@ -283,10 +373,23 @@ class TournamentRepositoryTest {
         return pairs;
     }
 
+    /**
+     * Checks both colors of a game or the recipient of a bye.
+     *
+     * @param match pairing to inspect
+     * @param username player being counted
+     * @return whether the player is assigned to this pairing
+     */
     private static boolean includes(TournamentMatch match, String username) {
         return match.whiteUsername().equals(username) || username.equals(match.blackUsername());
     }
 
+    /**
+     * Populates the temporary roster with distinct numbered usernames.
+     *
+     * @param count number of players to register
+     * @throws SQLException if a registration cannot be persisted
+     */
     private void players(int count) throws SQLException {
         PlayerRepository repository = new PlayerRepository(database());
         for (int i = 0; i < count; i++) {
@@ -294,10 +397,16 @@ class TournamentRepositoryTest {
         }
     }
 
+    /** {@return the SQLite path reserved for this test} */
     private Path database() {
         return directory.resolve("data/chess-tournament.db");
     }
 
+    /**
+     * Opens an independent repository on the same test database.
+     *
+     * @return a fresh tournament repository
+     */
     private TournamentRepository repository() {
         return new TournamentRepository(database());
     }

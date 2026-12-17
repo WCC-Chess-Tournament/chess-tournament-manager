@@ -12,18 +12,47 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Simple score-based Swiss pairing, not an implementation of official FIDE rules. */
+/**
+ * Produces club-style Swiss pairings from scores, color assignments and match history.
+ * This policy does not implement the official FIDE pairing rules.
+ * The caller controls when to generate and persist a round.
+ *
+ * @see TournamentRepository#generateNextRound(long)
+ */
 public final class SwissPairingService {
+    /** Highest score first, with username order providing stable input for tied players. */
     private static final Comparator<Standing> SCORE_ORDER =
             Comparator.comparingInt(Standing::scoreHalfPoints).reversed()
                     .thenComparing(Standing::username);
 
+    /** All pairing state is supplied to each invocation. */
     private SwissPairingService() {
     }
 
+    /**
+     * A proposed game or bye before it has a database identifier.
+     *
+     * @param whiteUsername username assigned White or receiving a bye
+     * @param blackUsername username assigned Black, or null for a bye
+     */
     public record Pairing(String whiteUsername, String blackUsername) {
     }
 
+    /**
+     * Pairs every player once without rematches or repeated byes.
+     * For an odd roster, candidates for the bye are tried in ascending score
+     * and username order until all other players can be paired. Among feasible
+     * pairings for the remaining roster, minimizing total score differences
+     * takes priority over color balance.
+     *
+     * @param standings current totals for the full roster, with unique usernames
+     * @param history previous pairings and byes from the same tournament
+     * @param roundNumber one-based round to generate, used to resolve equal color costs
+     * @return an immutable list of pairings with any bye last
+     * @throws IllegalArgumentException if the roster is missing, too small or contains
+     *         duplicate usernames, history is null, the round is not positive, or no
+     *         complete pairing meets the constraints
+     */
     public static List<Pairing> pair(List<Standing> standings,
                                      List<TournamentMatch> history,
                                      int roundNumber) {
@@ -77,6 +106,17 @@ public final class SwissPairingService {
                 "No complete Swiss round is possible without a rematch or a second bye.");
     }
 
+    /**
+     * Finds a minimum-weight perfect matching on the graph of eligible opponents.
+     * Edge costs prioritize score differences, then the imbalance after assigning
+     * colors, then distance in the ordered roster. When either color assignment
+     * costs the same, the earlier username receives White in odd rounds.
+     *
+     * @param players even roster in score order, excluding any bye recipient
+     * @param previousPairs pairs to exclude in either color order
+     * @param roundNumber one-based round to generate
+     * @return mutable game list to which a bye can be appended, or null if no complete matching exists
+     */
     private static List<Pairing> pairEvenRoster(List<Standing> players,
                                                Set<OpponentPair> previousPairs,
                                                int roundNumber) {
@@ -140,12 +180,32 @@ public final class SwissPairingService {
         return result;
     }
 
+    /**
+     * Measures the combined color imbalance after a proposed assignment.
+     *
+     * @param white player proposed for White
+     * @param black player proposed for Black
+     * @return sum of both players' absolute differences between White and Black counts
+     */
     private static double colorPenalty(Standing white, Standing black) {
         return Math.abs((double) white.whiteGames() - white.blackGames() + 1)
                 + Math.abs((double) black.whiteGames() - black.blackGames() - 1);
     }
 
+    /**
+     * Color-independent key for looking up prior opponents.
+     *
+     * @param first lexicographically earlier username
+     * @param second lexicographically later username
+     */
     private record OpponentPair(String first, String second) {
+        /**
+         * Orders two usernames so reversing colors leaves the lookup key unchanged.
+         *
+         * @param a one opponent's username
+         * @param b the other opponent's username
+         * @return the pair in canonical order
+         */
         static OpponentPair of(String a, String b) {
             return a.compareTo(b) < 0 ? new OpponentPair(a, b) : new OpponentPair(b, a);
         }

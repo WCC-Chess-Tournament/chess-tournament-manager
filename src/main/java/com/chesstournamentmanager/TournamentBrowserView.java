@@ -17,35 +17,73 @@ import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
-/** Read-only tournament browsing, available to every signed-in user. */
+/**
+ * Presents standings, published pairings and player histories without changing
+ * tournament data. The tournament selector scopes the scoreboard and upcoming
+ * games. Player profiles combine results across every saved tournament.
+ * <p>Construct the view and invoke {@link #refresh()} on the JavaFX application
+ * thread. Repository reads run in a background task.
+ */
 public class TournamentBrowserView {
+    /** Roster source, including players who have not entered a tournament yet. */
     private final PlayerRepository players;
+    /** Source of historical and current tournament snapshots. */
     private final TournamentRepository tournaments;
+    /** Tournament selector, navigation pages and feedback area. */
     private final BorderPane root = new BorderPane();
+    /** Navigation between the scoreboard, pending games and player directory. */
     private final TabPane pages = new TabPane();
+    /** Saved tournament used by the scoreboard and pending game list. */
     private final ComboBox<Tournament> tournamentChoice = new ComboBox<>();
+    /** Prevents concurrent refreshes and disables navigation while loading. */
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
+    /** Feedback about the most recent load, replay or export. */
     private final Label status = new Label();
+    /** Player count, format and progress of the selected tournament. */
     private final Label tournamentSummary = new Label();
+    /** Explains remaining pairings or when the next Swiss round can appear. */
     private final Label nextHelp = new Label();
+    /** Identifies any current Swiss bye separately from games awaiting a result. */
     private final Label byeHelp = new Label();
+    /** Sortable standings with equal rank for players tied on points. */
     private final TableView<Standing> scoreboard = new TableView<>();
+    /** Published games in the selected tournament that still need results. */
     private final TableView<TournamentBrowserData.Game> nextGames = new TableView<>();
+    /** Player directory filter matching full names or usernames. */
     private final TextField search = new TextField();
+    /** Filtered directory of registered and historical tournament players. */
     private final TableView<Player> playerList = new TableView<>();
+    /** Full name and username of the player whose history is displayed. */
     private final Label profileName = new Label("Select a player");
+    /** Totals for games, outcomes, byes and outstanding pairings across events. */
     private final Label profileStats = new Label("Profiles include results from every saved tournament.");
+    /** Past results from the selected player's perspective, including byes. */
     private final TableView<TournamentBrowserData.PlayerGame> history = new TableView<>();
+    /** Opens the saved main line of the selected game on a chessboard. */
     private final Button replay = new Button("Replay game");
+    /** Shows the original notation in a read-only dialog. */
     private final Button viewPgn = new Button("View PGN");
+    /** Saves a copy of the selected game's PGN when no export is in progress. */
     private final Button exportPgn = new Button("Export PGN…");
+    /** File chooser and asynchronous write state shared by profile selections. */
     private final PgnExportDialog exporter = new PgnExportDialog(PgnExportDialog::chooseFile);
+    /** Navigates to the other player's history when the row represents a game. */
     private final Button opponentProfile = new Button("Opponent profile");
+    /** Explains which actions are available for the current history selection. */
     private final Label replayHelp = new Label("Select a past game to see its recorded moves.");
+    /** Last successful browser load, or {@code null} before one is available. */
     private TournamentBrowserData data;
+    /** Tournament displayed in the first two pages, or {@code null} if absent. */
     private TournamentSnapshot snapshot;
+    /** Suppresses selection callbacks while replacing tournament choices. */
     private boolean updating;
 
+    /**
+     * Builds the three browsing pages and starts their first asynchronous refresh.
+     *
+     * @param players roster used to populate the player directory
+     * @param tournaments store of saved events, pairings, results and PGN
+     */
     public TournamentBrowserView(PlayerRepository players, TournamentRepository tournaments) {
         this.players = players;
         this.tournaments = tournaments;
@@ -94,6 +132,12 @@ public class TournamentBrowserView {
         refresh();
     }
 
+    /**
+     * Builds the standings table and links each player to their profile.
+     * Ranks count players with strictly higher scores, regardless of table sort order.
+     *
+     * @return the scoreboard page with scoring guidance and profile navigation
+     */
     private VBox buildScoreboard() {
         scoreboard.setId("browser-scoreboard");
         scoreboard.getColumns().add(number("Rank", standing -> snapshot == null ? 0
@@ -125,6 +169,11 @@ public class TournamentBrowserView {
         return page(help, scoreboard, profile);
     }
 
+    /**
+     * Builds the list of unscored games with links to both participants.
+     *
+     * @return the pairing page with round details and separate bye information
+     */
     private VBox buildNextGames() {
         nextGames.setId("browser-next-games");
         nextGames.getColumns().add(text("Round", game -> round(game.match()), 70));
@@ -145,6 +194,12 @@ public class TournamentBrowserView {
         return page(nextHelp, byeHelp, nextGames, new HBox(10, white, black));
     }
 
+    /**
+     * Creates the searchable player directory and the selected player's
+     * results, opponent links, replay and export actions.
+     *
+     * @return split pane with the directory beside the profile
+     */
     private SplitPane buildProfiles() {
         search.setId("browser-player-search");
         search.setPromptText("Search name or username");
@@ -200,6 +255,11 @@ public class TournamentBrowserView {
         return split;
     }
 
+    /**
+     * Reloads the roster and saved tournaments asynchronously when idle.
+     * The previous tournament and player are restored when available.
+     * A failed read leaves the last successful data visible and offers a retry.
+     */
     public void refresh() {
         if (busy.get()) return;
         Long selectedTournament = tournamentChoice.getValue() == null ? null : tournamentChoice.getValue().id();
@@ -238,6 +298,12 @@ public class TournamentBrowserView {
         thread.start();
     }
 
+    /**
+     * Updates standings, pending games and round guidance from the loaded
+     * snapshot. The player directory continues to cover all tournaments.
+     *
+     * @param tournament event to display, or {@code null} to clear event-specific data
+     */
     private void showTournament(Tournament tournament) {
         snapshot = data == null || tournament == null ? null : data.tournaments().stream()
                 .filter(item -> item.tournament().id() == tournament.id()).findFirst().orElse(null);
@@ -269,10 +335,20 @@ public class TournamentBrowserView {
         }
     }
 
+    /**
+     * Looks up a player's display identity for a bye announcement.
+     *
+     * @param username username recorded in the pairing
+     * @return full player label, falling back to the username prefixed with {@code @}
+     */
     private String displayUsername(String username) {
         return data.profile(username).map(profile -> playerLabel(profile.player())).orElse("@" + username);
     }
 
+    /**
+     * Applies a case-insensitive name or username search to the loaded directory.
+     * Restores the current player if the search still includes that identity.
+     */
     private void filterPlayers() {
         String selected = playerList.getSelectionModel().getSelectedItem() == null ? null
                 : playerList.getSelectionModel().getSelectedItem().username();
@@ -286,6 +362,12 @@ public class TournamentBrowserView {
         if (playerList.getSelectionModel().getSelectedItem() == null) showProfile(null);
     }
 
+    /**
+     * Selects and reveals a matching row in the filtered directory.
+     * Uses the registration identity rule to distinguish Unicode usernames.
+     *
+     * @param username roster username to look up
+     */
     private void selectPlayer(String username) {
         String identity = username.strip().toLowerCase(Locale.ROOT);
         playerList.getItems().stream().filter(p -> p.username().toLowerCase(Locale.ROOT).equals(identity)).findFirst().ifPresent(player -> {
@@ -295,12 +377,23 @@ public class TournamentBrowserView {
         });
     }
 
+    /**
+     * Opens a linked player's profile, clearing the directory search first.
+     *
+     * @param username identity from a standing, pairing or past result
+     */
     private void showPlayer(String username) {
         search.clear();
         pages.getSelectionModel().select(2);
         selectPlayer(username);
     }
 
+    /**
+     * Displays totals and past results across tournaments. Clears the selected
+     * history row so replay and export cannot target the previous player's game.
+     *
+     * @param player directory selection, or {@code null} to clear the profile
+     */
     private void showProfile(Player player) {
         var profile = player == null || data == null ? null : data.profile(player.username()).orElse(null);
         profileName.setText(profile == null ? "Select a player" : playerLabel(profile.player()));
@@ -313,6 +406,12 @@ public class TournamentBrowserView {
         selectHistory(null);
     }
 
+    /**
+     * Updates opponent navigation and recorded-game actions for a past result.
+     * A bye has no opponent, and only a game with PGN offers notation actions.
+     *
+     * @param row selected history entry, or {@code null} when the selection is cleared
+     */
     private void selectHistory(TournamentBrowserData.PlayerGame row) {
         boolean hasPgn = row != null && row.game().hasPgn();
         replay.setDisable(!hasPgn);
@@ -324,6 +423,10 @@ public class TournamentBrowserView {
                 : "No PGN was recorded for this game. Its result still counts in the scoreboard.");
     }
 
+    /**
+     * Opens the selected game's main line in {@link ChessReplay}. If a move
+     * cannot be replayed, the saved notation remains available to view and export.
+     */
     private void replaySelectedGame() {
         var row = history.getSelectionModel().getSelectedItem();
         if (row == null || replay.isDisabled()) return;
@@ -335,6 +438,10 @@ public class TournamentBrowserView {
         }
     }
 
+    /**
+     * Opens the complete saved PGN in a read-only dialog for copying.
+     * Does nothing when no game with recorded notation is selected.
+     */
     private void showRecordedPgn() {
         var row = history.getSelectionModel().getSelectedItem();
         if (row == null || viewPgn.isDisabled()) return;
@@ -352,42 +459,102 @@ public class TournamentBrowserView {
         dialog.show();
     }
 
+    /**
+     * Displays feedback below the browsing pages.
+     *
+     * @param text message for the current operation
+     * @param error whether to apply the error style
+     */
     private void message(String text, boolean error) {
         status.setText(text);
         status.getStyleClass().removeAll("error-message", "muted-text");
         status.getStyleClass().add(error ? "error-message" : "muted-text");
     }
 
+    /**
+     * Formats a roster identity for a player or opponent column.
+     *
+     * @param player participant, or {@code null} for a bye
+     * @return the full name and username, or a dash for a missing opponent
+     */
     private static String playerLabel(Player player) { return player == null ? "—" : player.fullName() + " (@" + player.username() + ")"; }
+    /**
+     * Formats the configured round for a game.
+     *
+     * @param match pairing to display
+     * @return the round number, or a dash for a Round Robin pairing
+     */
     private static String round(TournamentMatch match) { return match.roundNumber() == 0 ? "—" : Integer.toString(match.roundNumber()); }
+    /**
+     * Creates a wrapping hint for a page or table placeholder.
+     *
+     * @param text guidance to display
+     * @return label styled as secondary information
+     */
     private static Label help(String text) {
         Label label = new Label(text);
         label.setWrapText(true);
         label.getStyleClass().add("muted-text");
         return label;
     }
+    /**
+     * Arranges a page vertically and gives its tables the available extra height.
+     *
+     * @param nodes page contents in display order
+     * @return the padded page layout
+     */
     private static VBox page(javafx.scene.Node... nodes) {
         VBox box = new VBox(12, nodes);
         box.setPadding(new Insets(14, 0, 0, 0));
         for (var node : nodes) if (node instanceof TableView<?>) VBox.setVgrow(node, Priority.ALWAYS);
         return box;
     }
+    /**
+     * Configures table sizing and the message shown when the table has no rows.
+     *
+     * @param <T> row type
+     * @param table table to configure
+     * @param empty placeholder text
+     */
     private static <T> void configure(TableView<T> table, String empty) {
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.setPlaceholder(help(empty));
         table.setMinHeight(150);
     }
+    /**
+     * Builds a text column backed by a row formatter.
+     *
+     * @param <T> table row type
+     * @param title column heading
+     * @param value conversion from a row to its display text
+     * @param width preferred width in pixels
+     * @return a read-only text column
+     */
     private static <T> TableColumn<T, String> text(String title, Function<T, String> value, double width) {
         TableColumn<T, String> column = new TableColumn<>(title);
         column.setCellValueFactory(cell -> new ReadOnlyStringWrapper(value.apply(cell.getValue())));
         column.setPrefWidth(width);
         return column;
     }
+    /**
+     * Builds a column that sorts integer statistics numerically.
+     *
+     * @param <T> table row type
+     * @param title column heading
+     * @param value statistic to extract from each row
+     * @param width preferred width in pixels
+     * @return a read-only numeric column
+     */
     private static <T> TableColumn<T, Number> number(String title, ToIntFunction<T> value, double width) {
         TableColumn<T, Number> column = new TableColumn<>(title);
         column.setCellValueFactory(cell -> new ReadOnlyIntegerWrapper(value.applyAsInt(cell.getValue())));
         column.setPrefWidth(width);
         return column;
     }
+    /**
+     * Returns the root node for embedding this view in the dashboard.
+     *
+     * @return the existing view hierarchy
+     */
     public Parent getRoot() { return root; }
 }

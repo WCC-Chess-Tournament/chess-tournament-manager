@@ -20,27 +20,60 @@ import java.util.Locale;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-/** Review and export share a selection, always from persisted tournament data. */
+/**
+ * Provides a searchable list of saved games for review and single-game PGN export.
+ * The table and text preview share a selection. Both replay and export use the
+ * complete record from {@link TournamentBrowserData}, independent of the preview length.
+ */
 final class RecordedGamesView {
+    /** Maximum number of UTF-16 code units copied from a game into its preview. */
     private static final int PREVIEW_LIMIT = 4096;
+    /** Roster source for the tournament browser data. */
     private final PlayerRepository players;
+    /** Source of tournament snapshots and saved notation. */
     private final TournamentRepository tournaments;
+    /** Save dialog and write state for the currently requested export. */
     private final PgnExportDialog exporter;
+    /** Searchable table, notation preview and game actions. */
     private final VBox root = new VBox(12);
+    /** Completed games with saved PGN that match the current search. */
     private final TableView<Game> table = new TableView<>();
+    /** Case-insensitive filter for tournament names, player names and usernames. */
     private final TextField search = new TextField();
+    /** Number of games left after filtering. */
     private final Label count = new Label();
+    /** Selected game identifier and an indication when the preview is shortened. */
     private final Label previewTitle = new Label("Saved PGN");
+    /** Read-only excerpt from the selected game's saved PGN. */
     private final TextArea preview = new TextArea();
+    /** Selection details and feedback from loading, replay and export. */
     private final Label status = new Label();
+    /** Prevents overlapping loads and selection changes while data is read. */
     private final SimpleBooleanProperty loading = new SimpleBooleanProperty();
+    /** Keeps search disabled until a successful retry restores recorded games. */
     private final SimpleBooleanProperty loadFailed = new SimpleBooleanProperty();
+    /** Unfiltered games from the last successful read, cleared after a failed refresh. */
     private List<Game> games = List.of();
 
+    /**
+     * Creates the game list with the native PGN save dialog.
+     * Call {@link #refresh()} when the review tab becomes active.
+     *
+     * @param players source of registered player identities
+     * @param tournaments source of tournament games
+     */
     RecordedGamesView(PlayerRepository players, TournamentRepository tournaments) {
         this(players, tournaments, PgnExportDialog::chooseFile);
     }
 
+    /**
+     * Creates a review screen with a caller-supplied destination chooser.
+     *
+     * @param players source of registered player identities
+     * @param tournaments source of tournament games
+     * @param chooseFile function receiving the owner window and suggested filename,
+     *     returning the chosen path or {@code null} to cancel
+     */
     RecordedGamesView(PlayerRepository players, TournamentRepository tournaments,
                       BiFunction<Window, String, Path> chooseFile) {
         this.players = players;
@@ -115,8 +148,18 @@ final class RecordedGamesView {
         root.getChildren().addAll(header, search, table, previewTitle, preview, actions, status);
     }
 
+    /**
+     * Returns the root node for embedding this view in the dashboard.
+     *
+     * @return the existing view hierarchy
+     */
     Parent getRoot() { return root; }
 
+    /**
+     * Loads completed games with PGN on a background thread, ignoring requests
+     * during a load. A failed read clears the old list and disables search until
+     * a retry succeeds.
+     */
     void refresh() {
         if (loading.get()) return;
         loading.set(true);
@@ -145,6 +188,10 @@ final class RecordedGamesView {
         thread.start();
     }
 
+    /**
+     * Reapplies the search and column sort order. Restores the selection by
+     * match ID only if that game is still visible, then updates the preview.
+     */
     private void filter() {
         Game previous = table.getSelectionModel().getSelectedItem();
         String query = search.getText().strip().toLowerCase(Locale.ROOT);
@@ -164,6 +211,12 @@ final class RecordedGamesView {
         showPreview(table.getSelectionModel().getSelectedItem());
     }
 
+    /**
+     * Displays a bounded excerpt without splitting a UTF-16 surrogate pair.
+     * An export in progress retains its status message when the selection changes.
+     *
+     * @param game selected recorded game, or {@code null} to clear the preview
+     */
     private void showPreview(Game game) {
         String notation = game == null ? "" : game.match().pgn();
         boolean shortened = notation.length() > PREVIEW_LIMIT;
@@ -179,6 +232,12 @@ final class RecordedGamesView {
         }
     }
 
+    /**
+     * Opens the saved main line in {@link ChessReplay}. A replay error leaves
+     * the original PGN available for export.
+     *
+     * @param game selected game, ignored if absent or lacking recorded notation
+     */
     private void replay(Game game) {
         if (game == null || !game.hasPgn()) return;
         try {
@@ -189,16 +248,36 @@ final class RecordedGamesView {
         }
     }
 
+    /**
+     * Updates the feedback below the game actions.
+     *
+     * @param text selection details or operation feedback
+     * @param error whether to apply the error style
+     */
     private void message(String text, boolean error) {
         status.setText(text);
         status.getStyleClass().removeAll("error-message", "muted-text");
         status.getStyleClass().add(error ? "error-message" : "muted-text");
     }
 
+    /**
+     * Formats a player's identity for both the table and the search filter.
+     *
+     * @param player participant from the tournament roster
+     * @return full name followed by the username in parentheses
+     */
     private static String playerLabel(Player player) {
         return player.fullName() + " (@" + player.username() + ")";
     }
 
+    /**
+     * Creates a text column for a recorded game's metadata.
+     *
+     * @param title column heading
+     * @param value conversion from the saved game to its cell text
+     * @param width preferred width in pixels
+     * @return configured read-only column
+     */
     private static TableColumn<Game, String> column(String title, Function<Game, String> value, int width) {
         TableColumn<Game, String> column = new TableColumn<>(title);
         column.setCellValueFactory(cell -> new ReadOnlyStringWrapper(value.apply(cell.getValue())));

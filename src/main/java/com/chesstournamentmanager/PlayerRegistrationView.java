@@ -22,23 +22,47 @@ import javafx.scene.layout.VBox;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
-/** Registers roster players; this does not create login accounts. */
+/**
+ * Displays the roster and allows administrators to register players.
+ * Registrations establish tournament identities independently of login credentials.
+ * {@link PlayerRepository} enforces username uniqueness when saving.
+ */
 public class PlayerRegistrationView {
+    /** Registration form and roster table displayed together. */
     private final VBox root = new VBox(20);
+    /** Session whose role controls access to registration. */
     private final SessionContext session;
+    /** Registration store used by background tasks. */
     private final PlayerRepository repository;
+    /** Current roster backing the sortable player table. */
     private final ObservableList<Player> players = FXCollections.observableArrayList();
+    /** Roster table that selects each newly registered player. */
     private final TableView<Player> table = new TableView<>(players);
+    /** Full name to display in tournament rosters. */
     private final TextField nameField = new TextField();
+    /** Proposed roster username, retained on validation or storage errors. */
     private final TextField usernameField = new TextField();
+    /** Submits a registration after the initial roster load succeeds. */
     private final Button registerButton = new Button("Register player");
+    /** Reloads saved players or retries a failed load. */
     private final Button refreshButton = new Button("Refresh");
+    /** Inline registration, validation and storage feedback. */
     private final Label status = new Label();
+    /** Number of players in the currently displayed roster. */
     private final Label count = new Label("0 players");
+    /** Table placeholder distinguishing loading, an empty roster and a failed read. */
     private final Label emptyRoster = new Label("Loading players...");
+    /** Disables conflicting form actions during a roster read or write. */
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty(false);
+    /** Whether this view has loaded the roster successfully at least once. */
     private final SimpleBooleanProperty loaded = new SimpleBooleanProperty(false);
 
+    /**
+     * Builds the form and requests the initial roster asynchronously.
+     *
+     * @param session session whose administrator role permits registration
+     * @param repository source of the roster and destination for new players
+     */
     public PlayerRegistrationView(SessionContext session, PlayerRepository repository) {
         this.session = session;
         this.repository = repository;
@@ -54,6 +78,11 @@ public class PlayerRegistrationView {
         reload();
     }
 
+    /**
+     * Configures keyboard submission and role-based editing.
+     *
+     * @return the name and username inputs with their status message
+     */
     private VBox buildForm() {
         nameField.setId("player-name");
         nameField.setPromptText("e.g. Jordan Lee");
@@ -102,6 +131,11 @@ public class PlayerRegistrationView {
         return form;
     }
 
+    /**
+     * Binds the roster table to the in-memory list of registered players.
+     *
+     * @return the sortable table with its player count and refresh action
+     */
     private VBox buildRoster() {
         Label rosterTitle = new Label("Registered players");
         rosterTitle.getStyleClass().add("section-title");
@@ -131,6 +165,10 @@ public class PlayerRegistrationView {
         return roster;
     }
 
+    /**
+     * Reloads the roster when idle and reapplies the table's sort order.
+     * A failed read leaves previously loaded rows available for inspection.
+     */
     private void reload() {
         if (busy.get()) {
             return;
@@ -149,6 +187,11 @@ public class PlayerRegistrationView {
         });
     }
 
+    /**
+     * Validates the required inputs and submits one player for an administrator.
+     * A successful write selects the new row and clears the form. On failure the
+     * entered values remain available for correction.
+     */
     private void register() {
         if (!session.isAdmin() || busy.get() || !loaded.get()) {
             return;
@@ -189,6 +232,15 @@ public class PlayerRegistrationView {
         });
     }
 
+    /**
+     * Runs a roster operation on a daemon thread and clears the busy flag
+     * before invoking either callback on the JavaFX application thread.
+     *
+     * @param <T> type returned by the roster operation
+     * @param operation background read or write
+     * @param success handler for the returned value
+     * @param failure handler for the exception raised by the operation
+     */
     private <T> void runInBackground(Callable<T> operation, Consumer<T> success, Consumer<Throwable> failure) {
         busy.set(true);
         Task<T> task = new Task<>() {
@@ -210,16 +262,28 @@ public class PlayerRegistrationView {
         worker.start();
     }
 
+    /** Updates the count badge after a roster load or successful registration. */
     private void updateCount() {
         count.setText(players.size() + (players.size() == 1 ? " player" : " players"));
     }
 
+    /**
+     * Displays feedback underneath the registration fields.
+     *
+     * @param text message to display, or an empty string to clear it
+     * @param error whether to apply the error style
+     */
     private void message(String text, boolean error) {
         status.setText(text);
         status.getStyleClass().removeAll("error-message", "success-message");
         status.getStyleClass().add(error ? "error-message" : "success-message");
     }
 
+    /**
+     * Returns the root node for embedding this view in the dashboard.
+     *
+     * @return the existing view hierarchy
+     */
     public Parent getRoot() {
         return root;
     }

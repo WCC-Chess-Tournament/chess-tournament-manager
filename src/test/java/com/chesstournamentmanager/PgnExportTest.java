@@ -11,10 +11,24 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Verifies the files written by {@link PgnExport} and checks that failed exports preserve existing
+ * data.
+ */
 class PgnExportTest {
+    /** Creates a fixture before JUnit assigns the export destination directory. */
+    PgnExportTest() { }
+
+    /** Isolated directory supplied by JUnit for each test. */
     @TempDir
     Path directory;
 
+    /**
+     * Compares the exported bytes with a saved record containing Unicode, annotations, a variation and
+     * an unknown result.
+     *
+     * @throws Exception if saving or exporting the fixture fails
+     */
     @Test
     void exportsExactlyTheSavedUtf8RecordIncludingCommentsAndVariations() throws Exception {
         var players = new PlayerRepository(directory.resolve("games.db"));
@@ -34,6 +48,11 @@ class PgnExportTest {
         assertEquals(selected.match(), tournaments.load(match.tournamentId()).matches().get(0));
     }
 
+    /**
+     * Replaces a longer file with the original movetext even when its moves cannot be replayed.
+     *
+     * @throws IOException if the temporary files cannot be prepared or inspected
+     */
     @Test
     void replacesConfirmedFileWithMovetextEvenWhenTheGameCannotBeReplayed() throws IOException {
         Path output = Files.writeString(directory.resolve("record.pgn"), "Old file content that must be replaced");
@@ -43,6 +62,11 @@ class PgnExportTest {
         assertOnlyFile(output);
     }
 
+    /**
+     * Ensures ineligible selections fail before the destination file is changed.
+     *
+     * @throws IOException if the temporary files cannot be prepared or inspected
+     */
     @Test
     void rejectsEmptyPendingAndByeRecordsBeforeTouchingTheDestination() throws IOException {
         Path output = Files.writeString(directory.resolve("record.pgn"), "Existing data");
@@ -54,6 +78,11 @@ class PgnExportTest {
         assertOnlyFile(output);
     }
 
+    /**
+     * Uses an unpaired surrogate to force an encoding failure and checks for leftover files.
+     *
+     * @throws IOException if the temporary files cannot be prepared or inspected
+     */
     @Test
     void failedWritePreservesOriginalAndCleansUpTemporaryFile() throws IOException {
         Path output = Files.writeString(directory.resolve("record.pgn"), "Existing data");
@@ -64,6 +93,11 @@ class PgnExportTest {
         assertOnlyFile(output);
     }
 
+    /**
+     * Attempts to replace a nonempty directory and checks that its contents survive.
+     *
+     * @throws IOException if the temporary files cannot be prepared or inspected
+     */
     @Test
     void failedReplacementLeavesDirectoryIntactAndRemovesTemporaryFile() throws IOException {
         Path folder = Files.createDirectory(directory.resolve("folder.pgn"));
@@ -74,6 +108,7 @@ class PgnExportTest {
         assertOnlyFile(folder);
     }
 
+    /** Checks portable filenames with punctuation, non-ASCII letters and long supplementary characters. */
     @Test
     void suggestedNameKeepsUsernamesInOnePortablePathComponent() {
         var game = game("../A:名/\\?*<>|\"", "Björk Smith", MatchResult.DRAW, "1. e4 *");
@@ -84,6 +119,7 @@ class PgnExportTest {
         assertEquals("game-42-white-vs-" + supplementaryLetter.repeat(24) + ".pgn", filename);
     }
 
+    /** Preserves the parent directory and mixed-case PGN suffixes while adding missing extensions. */
     @Test
     void onlyAddsAnExtensionWhenNeededAndPreservesTheParentDirectory() {
         Path base = directory.resolve("Tournament.pgn");
@@ -92,12 +128,27 @@ class PgnExportTest {
         assertEquals(base.resolve("Final.txt.pgn"), PgnExport.withExtension(base.resolve("Final.txt")));
     }
 
+    /**
+     * Checks that no temporary export files remain in the test directory.
+     *
+     * @param entry the one file or directory that should remain
+     * @throws IOException if the directory cannot be listed
+     */
     private void assertOnlyFile(Path entry) throws IOException {
         try (var contents = Files.list(directory)) {
             assertEquals(List.of(entry), contents.toList());
         }
     }
 
+    /**
+     * Builds an export selection without writing a tournament to disk.
+     *
+     * @param white White's username or the bye recipient
+     * @param black Black's username, or null for a bye
+     * @param result recorded outcome, or null for a pending game
+     * @param pgn notation to export
+     * @return a game with fixed identifiers for filename checks
+     */
     private static TournamentBrowserData.Game game(String white, String black, MatchResult result, String pgn) {
         var tournament = new Tournament(1, "Club", TournamentFormat.SWISS, 2, 1, false, 3);
         var match = new TournamentMatch(42, 1, 1, white, black, result, pgn);

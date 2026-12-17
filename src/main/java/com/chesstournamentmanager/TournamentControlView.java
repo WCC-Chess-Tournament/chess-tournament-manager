@@ -24,44 +24,97 @@ import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+/**
+ * Manages tournament setup, pairings, results and optional PGN records.
+ * Round Robin players can choose any unscored opponent. Swiss rounds advance
+ * after all published games have results. Earlier Swiss outcomes then stay
+ * locked while their recorded moves can still be updated.
+ * <p>Unsaved edits belong to this view and are keyed by game ID. They survive
+ * selection changes and refreshes until the game is saved or the view is
+ * discarded. Repository and file operations run outside the JavaFX application
+ * thread.
+ */
 public class TournamentControlView {
+    /** Session whose role determines whether tournament data can be changed. */
     private final SessionContext session;
+    /** Roster used to check the player count and available Swiss round limits. */
     private final PlayerRepository players;
+    /** Store for tournament snapshots, generated pairings and game results. */
     private final TournamentRepository tournaments;
+    /** Scrollable stack of setup, result entry, games and standings. */
     private final VBox content = new VBox(14);
+    /** Viewport that fits the tournament controls to the available width. */
     private final ScrollPane root = new ScrollPane(content);
+    /** Disables conflicting actions during database, file or notation processing. */
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
+    /** Whether scoring and round limits permit requesting another Swiss round. */
     private final SimpleBooleanProperty canAdvance = new SimpleBooleanProperty();
+    /** Whether the selected game's outcome is unlocked, independent of user role. */
     private final SimpleBooleanProperty editableMatch = new SimpleBooleanProperty();
+    /** Whether the selection represents a game between two players rather than a bye. */
     private final SimpleBooleanProperty hasGame = new SimpleBooleanProperty();
+    /** Size of the current registration roster used for starting new tournaments. */
     private final SimpleIntegerProperty registeredCount = new SimpleIntegerProperty();
+    /** Proposed name of a new tournament. */
     private final TextField name = new TextField();
+    /** Pairing format chosen for the next tournament. */
     private final ComboBox<TournamentFormat> format = new ComboBox<>();
+    /** Requested number of Swiss rounds, bounded by the current roster size. */
     private final Spinner<Integer> rounds = new Spinner<>(1, 1, 1);
+    /** Starts an event with the registered roster after the minimum count is met. */
     private final Button start = new Button("Start tournament");
+    /** Saved tournament whose pairings and standings are displayed. */
     private final ComboBox<Tournament> tournamentChoice = new ComboBox<>();
+    /** Editable username selector for finding Round Robin opponents. */
     private final ComboBox<String> playerChoice = new ComboBox<>();
+    /** Unplayed opponents available to the selected Round Robin player. */
     private final ComboBox<String> opponentChoice = new ComboBox<>();
+    /** Proposed White win, Black win or draw for the selected game. */
     private final ComboBox<MatchResult> resultChoice = new ComboBox<>();
+    /** Commits the selected outcome and optional notation together. */
     private final Button save = new Button("Save game");
+    /** Notation editor showing the current draft or the game's saved PGN. */
     private final TextArea pgn = new TextArea();
+    /** Explains whether notation can be added without changing a locked result. */
     private final Label pgnStatus = new Label("Moves are optional. A result alone is enough to update the scoreboard.");
+    /** Warning shown when the editor differs from the saved record. */
     private final Label draftStatus = new Label();
+    /** Unsaved outcomes and notation retained by match ID while navigating. */
     private final Map<Long, GameDraft> drafts = new HashMap<>();
+    /** Persisted row against which the editor is compared, or {@code null} without a selection. */
     private TournamentMatch editingGame;
+    /** Asks the repository to generate the next Swiss round. */
     private final Button nextRound = new Button("Generate next round");
+    /** Feedback about the current operation, validation issue or storage failure. */
     private final Label status = new Label();
+    /** Event progress and scoring rules for the selected tournament. */
     private final Label summary = new Label("Start a tournament to see games and standings.");
+    /** Explains outstanding results, Swiss round locks or tournament completion. */
     private final Label roundHelp = new Label();
+    /** Selected colors and usernames, bye details or a prompt to choose a game. */
     private final Label selectedGame = new Label("Select a game to record its result.");
+    /** Pairing and result table that drives game selection. */
     private final TableView<TournamentMatch> matches = new TableView<>();
+    /** Sortable scores and statistics calculated from the loaded results. */
     private final TableView<Standing> standings = new TableView<>();
+    /** Player and unplayed-opponent selectors shown for Round Robin events. */
     private final HBox roundRobinControls = new HBox(12);
+    /** Round progression controls and guidance shown for Swiss events. */
     private final HBox swissControls = new HBox(12);
+    /** Collapsible form for creating another tournament. */
     private TitledPane setup;
+    /** Last displayed tournament state, or {@code null} before an event is loaded. */
     private TournamentSnapshot snapshot;
+    /** Suppresses selection callbacks while synchronizing controls with a snapshot. */
     private boolean updating;
 
+    /**
+     * Builds the control screen and requests an initial asynchronous refresh.
+     *
+     * @param session current session used to gate administrative actions
+     * @param players registration store for the tournament roster
+     * @param tournaments tournament store backed by the same database
+     */
     public TournamentControlView(SessionContext session, PlayerRepository players,
                                  TournamentRepository tournaments) {
         this.session = session;
@@ -111,6 +164,12 @@ public class TournamentControlView {
         refresh();
     }
 
+    /**
+     * Configures the start form, including role restrictions, the minimum
+     * roster size and the Swiss-only round selector.
+     *
+     * @return the contents of the collapsible tournament setup panel
+     */
     private VBox buildSetup() {
         name.setId("tournament-name");
         name.setPromptText("e.g. Friday chess club");
@@ -154,6 +213,14 @@ public class TournamentControlView {
         return box;
     }
 
+    /**
+     * Pairs a label with its control in a two-row setup grid.
+     *
+     * @param grid form receiving both nodes
+     * @param text label shown above the control
+     * @param control input associated with the label
+     * @param column zero-based grid column
+     */
     private void addField(GridPane grid, String text, Control control, int column) {
         Label label = new Label(text);
         label.setLabelFor(control);
@@ -161,6 +228,13 @@ public class TournamentControlView {
         grid.add(control, column, 1);
     }
 
+    /**
+     * Connects pairing selection and Swiss progression to the result editor.
+     * The controls distinguish changing an outcome from saving notation for an
+     * already locked result.
+     *
+     * @return the pairing, scoring and notation controls
+     */
     private VBox buildGameControls() {
         playerChoice.setId("round-robin-player");
         playerChoice.setEditable(true);
@@ -250,6 +324,12 @@ public class TournamentControlView {
         return box;
     }
 
+    /**
+     * Builds the optional notation editor. Loading, clearing and using a PGN
+     * result update the form without saving the game.
+     *
+     * @return the initially collapsed PGN pane
+     */
     private TitledPane buildPgnEditor() {
         pgn.setId("match-pgn");
         pgn.setPromptText("Paste one game's PGN here, for example:\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0");
@@ -298,6 +378,10 @@ public class TournamentControlView {
         return pane;
     }
 
+    /**
+     * Prompts for a UTF-8 file and validates a single game with {@link PgnGame}
+     * in the background. Only a successful import replaces the current editor text.
+     */
     private void importPgn() {
         if (!session.isAdmin() || !hasGame.get() || busy.get()) return;
         FileChooser chooser = new FileChooser();
@@ -320,6 +404,11 @@ public class TournamentControlView {
         });
     }
 
+    /**
+     * Wires pairing selection to the editor and builds the shared-rank scoreboard.
+     *
+     * @return the games and standings tables with scoring guidance
+     */
     private GridPane buildTables() {
         matches.setId("tournament-matches");
         matches.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -374,6 +463,14 @@ public class TournamentControlView {
         return grid;
     }
 
+    /**
+     * Creates a numerically sortable column for a whole-number standing statistic.
+     *
+     * @param title column heading
+     * @param value function extracting the statistic from a standing
+     * @param width preferred width in pixels
+     * @return read-only numeric column
+     */
     private TableColumn<Standing, Number> numberColumn(String title, java.util.function.ToIntFunction<Standing> value, double width) {
         TableColumn<Standing, Number> column = new TableColumn<>(title);
         column.setCellValueFactory(cell -> new ReadOnlyIntegerWrapper(value.applyAsInt(cell.getValue())));
@@ -382,6 +479,15 @@ public class TournamentControlView {
         return column;
     }
 
+    /**
+     * Creates a table column with formatted text.
+     *
+     * @param <T> table row type
+     * @param title column heading
+     * @param value function formatting a row for the cell
+     * @param width preferred width in pixels
+     * @return read-only text column
+     */
     private <T> TableColumn<T, String> column(String title, Function<T, String> value, double width) {
         TableColumn<T, String> column = new TableColumn<>(title);
         column.setCellValueFactory(cell -> new ReadOnlyStringWrapper(value.apply(cell.getValue())));
@@ -389,6 +495,12 @@ public class TournamentControlView {
         return column;
     }
 
+    /**
+     * Reloads registration counts and saved tournaments in the background.
+     * Keeps the selected tournament when possible, otherwise opens the first saved
+     * event or expands setup. Requests during an operation are ignored.
+     * Call this method on the JavaFX application thread.
+     */
     public void refresh() {
         if (busy.get()) return;
         Long selectedId = tournamentChoice.getValue() == null ? null : tournamentChoice.getValue().id();
@@ -413,6 +525,10 @@ public class TournamentControlView {
         });
     }
 
+    /**
+     * Checks the event name and requests creation with the selected format and
+     * current roster. On success the new event becomes active and the name is cleared.
+     */
     private void startTournament() {
         if (!session.isAdmin() || busy.get()) return;
         if (name.getText().isBlank()) {
@@ -430,6 +546,13 @@ public class TournamentControlView {
         });
     }
 
+    /**
+     * Replaces the displayed tournament, games and scores from one repository result.
+     * Preserves the previous draft and reselects the same game by ID when possible.
+     * For Swiss events the fallback selection is the first unscored game.
+     *
+     * @param result complete tournament state returned by a successful operation
+     */
     private void showSnapshot(TournamentSnapshot result) {
         rememberDraft();
         Long matchId = matches.getSelectionModel().getSelectedItem() == null ? null
@@ -478,6 +601,10 @@ public class TournamentControlView {
         selectMatch(selected);
     }
 
+    /**
+     * Rebuilds the opposing player list from unscored, two-player pairings in
+     * the active tournament and clears the previous opponent selection.
+     */
     private void updateOpponents() {
         if (snapshot == null) return;
         String player = canonicalPlayer(playerChoice.getValue());
@@ -492,6 +619,13 @@ public class TournamentControlView {
         updating = false;
     }
 
+    /**
+     * Resolves user input against the frozen tournament roster using the
+     * registration rule for case and surrounding whitespace.
+     *
+     * @param text typed or selected username, possibly {@code null}
+     * @return recorded spelling of the username, or {@code null} if no player matches
+     */
     private String canonicalPlayer(String text) {
         if (text == null || snapshot == null) return null;
         String key = text.strip().toLowerCase(Locale.ROOT);
@@ -499,12 +633,27 @@ public class TournamentControlView {
                 .filter(u -> u.toLowerCase(Locale.ROOT).equals(key)).findFirst().orElse(null);
     }
 
+    /**
+     * Checks whether the specified players form a pairing in either color order.
+     *
+     * @param m pairing to inspect
+     * @param player first canonical username, possibly {@code null}
+     * @param opponent second canonical username, possibly {@code null}
+     * @return true for a two-player game between the supplied usernames
+     */
     private boolean involves(TournamentMatch m, String player, String opponent) {
         if (player == null || opponent == null || m.blackUsername() == null) return false;
         return (m.whiteUsername().equals(player) && m.blackUsername().equals(opponent))
                 || (m.whiteUsername().equals(opponent) && m.blackUsername().equals(player));
     }
 
+    /**
+     * Stashes the previous editor state and loads the selected game or bye.
+     * For a locked Swiss round, only draft notation is restored. The saved outcome
+     * takes precedence over any earlier draft.
+     *
+     * @param match pairing to display, or {@code null} to clear the editor
+     */
     private void selectMatch(TournamentMatch match) {
         rememberDraft();
         editingGame = match;
@@ -526,6 +675,10 @@ public class TournamentControlView {
         updateDraftStatus();
     }
 
+    /**
+     * Caches changes to the current two-player game before switching rows.
+     * Removes any prior draft when the form matches the saved values again.
+     */
     private void rememberDraft() {
         if (editingGame == null || editingGame.blackUsername() == null) return;
         if (resultChoice.getValue() != editingGame.result() || !pgn.getText().equals(editingGame.pgn())) {
@@ -533,6 +686,10 @@ public class TournamentControlView {
         } else drafts.remove(editingGame.id());
     }
 
+    /**
+     * Shows the unsaved-changes warning only while a real game's outcome
+     * or PGN differs from its persisted record.
+     */
     private void updateDraftStatus() {
         boolean dirty = editingGame != null && editingGame.blackUsername() != null
                 && (resultChoice.getValue() != editingGame.result() || !pgn.getText().equals(editingGame.pgn()));
@@ -541,6 +698,11 @@ public class TournamentControlView {
         draftStatus.setManaged(dirty);
     }
 
+    /**
+     * Sends the selected game's outcome and notation to
+     * {@link TournamentRepository#saveGame(long, MatchResult, String)} together.
+     * Clears the draft and refreshes scores only after the write succeeds.
+     */
     private void saveResult() {
         if (!session.isAdmin() || busy.get() || !hasGame.get() || resultChoice.getValue() == null) return;
         TournamentMatch selected = matches.getSelectionModel().getSelectedItem();
@@ -555,6 +717,15 @@ public class TournamentControlView {
         });
     }
 
+    /**
+     * Executes one operation on a daemon worker and restores the controls on
+     * the JavaFX application thread. A failure displays a validation or storage
+     * message without invoking the success handler.
+     *
+     * @param <T> type of the successful result
+     * @param operation background work using values captured from the form
+     * @param success handler invoked with the result on the JavaFX application thread
+     */
     private <T> void run(Callable<T> operation, Consumer<T> success) {
         busy.set(true);
         message("Working...", false);
@@ -577,19 +748,49 @@ public class TournamentControlView {
         worker.start();
     }
 
+    /**
+     * Toggles both visibility and participation in layout.
+     *
+     * @param node section to show or hide
+     * @param shown whether the section should occupy space in its parent
+     */
     private void setShown(Region node, boolean shown) {
         node.setVisible(shown);
         node.setManaged(shown);
     }
 
+    /**
+     * Updates the feedback between game entry and the score tables.
+     *
+     * @param text feedback to show, or an empty string to clear it
+     * @param error whether to apply the error style
+     */
     private void message(String text, boolean error) {
         status.setText(text);
         status.getStyleClass().removeAll("error-message", "success-message");
         status.getStyleClass().add(error ? "error-message" : "success-message");
     }
 
+    /**
+     * Returns the root node for embedding this view in the dashboard.
+     *
+     * @return the existing view hierarchy
+     */
     public Parent getRoot() { return root; }
 
+    /**
+     * Carries the data needed to refresh the setup controls and active event together.
+     *
+     * @param playerCount number of players currently registered
+     * @param saved saved tournaments in repository order
+     * @param selected snapshot to display, or {@code null} if no tournament exists
+     */
     private record Overview(int playerCount, List<Tournament> saved, TournamentSnapshot selected) { }
+    /**
+     * Captures the unsaved contents of one game's editor.
+     *
+     * @param result selected outcome, or {@code null} before a result is chosen
+     * @param pgn current notation text, which may be empty or incomplete
+     */
     private record GameDraft(MatchResult result, String pgn) { }
 }
