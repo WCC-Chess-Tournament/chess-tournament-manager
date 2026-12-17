@@ -12,6 +12,7 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.Clipboard;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -27,17 +28,55 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.regex.*;
 
+/**
+ * Reconstructs and displays the main line of a single standard chess game.
+ * Tournament views call {@link #openSavedGame(Window, String, String)} on
+ * the JavaFX application thread. The standalone application also accepts
+ * a UTF-8 file or clipboard text.
+ *
+ * <p>Replay resolves each move from the usual starting position, including
+ * castling, en passant, promotion and SAN disambiguation. It skips variations
+ * and annotations. It does not adjudicate the result, verify check or mate
+ * suffixes, or run an analysis engine. A rejected replay leaves the stored
+ * notation available for viewing and export.
+ *
+ * @see PgnGame#parse(String)
+ */
 public class ChessReplay extends Application {
+
+    /** Creates the JavaFX controls for an independent replay before a stage is attached. */
+    public ChessReplay() { }
 
     // ================= Chess model =================
     // board[0] = rank 8, board[7] = rank 1; col 0 = file a. Uppercase = white, lowercase = black.
+    /**
+     * Board and move rights at a particular half-move. Rows and columns are
+     * zero-based. Square a8 is at row 0, column 0 and h1 at row 7, column 7.
+     * These coordinates are independent of the orientation of the display.
+     */
     static class Position {
+        /**
+         * Pieces by row and column. Uppercase letters represent White, lowercase
+         * letters represent Black and a space denotes an empty square.
+         */
         char[][] b = new char[8][8];
+        /** True when White is to play the next half-move. */
         boolean whiteToMove = true;
+        /** Row and column of the en passant target square, both {@code -1} when absent. */
         int epR = -1, epC = -1;
+        /** White's remaining castling rights on the king and queen sides, respectively. */
         boolean whiteKingSide = true, whiteQueenSide = true;
+        /** Black's remaining castling rights on the king and queen sides, respectively. */
         boolean blackKingSide = true, blackQueenSide = true;
 
+        /** Allocates an unpopulated board for copying or setup. Use {@link #initial()} to start a game. */
+        Position() { }
+
+        /**
+         * Copies the board and all move rights before trying or recording a move.
+         *
+         * @return an independent position with separate storage for each board row
+         */
         Position copy() {
             Position p = new Position();
             for (int r = 0; r < 8; r++) p.b[r] = b[r].clone();
@@ -51,6 +90,11 @@ public class ChessReplay extends Application {
             return p;
         }
 
+        /**
+         * Sets up orthodox chess with White to move and all castling rights intact.
+         *
+         * @return a fresh starting position with no en passant target
+         */
         static Position initial() {
             Position p = new Position();
             for (char[] row : p.b) Arrays.fill(row, ' ');
@@ -65,8 +109,25 @@ public class ChessReplay extends Application {
         }
     }
 
+    /**
+     * Interprets the case of a piece code.
+     *
+     * @param pc the letter stored on a board square
+     * @return true when the code is uppercase
+     */
     static boolean isWhite(char pc) { return Character.isUpperCase(pc); }
 
+    /**
+     * Checks the intervening squares of a rank, file or diagonal. The caller
+     * must supply aligned endpoints. Neither endpoint is checked for occupancy.
+     *
+     * @param b the board in {@link Position} coordinates
+     * @param fr source row, with zero at rank 8
+     * @param fc source column, with zero at file a
+     * @param tr destination row
+     * @param tc destination column
+     * @return true if the intervening squares are empty
+     */
     static boolean pathClear(char[][] b, int fr, int fc, int tr, int tc) {
         int sr = Integer.signum(tr - fr), sc = Integer.signum(tc - fc);
         int r = fr + sr, c = fc + sc;
@@ -78,19 +139,43 @@ public class ChessReplay extends Application {
         return true;
     }
 
+    /**
+     * Checks movement geometry and obstructions for a non-pawn piece.
+     * Destination occupancy, castling and king safety are handled separately.
+     *
+     * @param b the board in {@link Position} coordinates
+     * @param type the uppercase piece letter
+     * @param fr source row, with zero at rank 8
+     * @param fc source column, with zero at file a
+     * @param tr destination row
+     * @param tc destination column
+     * @return true if the piece can reach a distinct square along an unobstructed path
+     */
     static boolean reach(char[][] b, char type, int fr, int fc, int tr, int tc) {
         int dr = tr - fr, dc = tc - fc;
         if (dr == 0 && dc == 0) return false;
-        return switch (type) {
-            case 'N' -> (Math.abs(dr) == 1 && Math.abs(dc) == 2) || (Math.abs(dr) == 2 && Math.abs(dc) == 1);
-            case 'B' -> Math.abs(dr) == Math.abs(dc) && pathClear(b, fr, fc, tr, tc);
-            case 'R' -> (dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
-            case 'Q' -> (Math.abs(dr) == Math.abs(dc) || dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
-            case 'K' -> Math.max(Math.abs(dr), Math.abs(dc)) == 1;
-            default -> false;
-        };
+        switch (type) {
+            case 'N': return (Math.abs(dr) == 1 && Math.abs(dc) == 2) || (Math.abs(dr) == 2 && Math.abs(dc) == 1);
+            case 'B': return Math.abs(dr) == Math.abs(dc) && pathClear(b, fr, fc, tr, tc);
+            case 'R': return (dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
+            case 'Q': return (Math.abs(dr) == Math.abs(dc) || dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
+            case 'K': return Math.max(Math.abs(dr), Math.abs(dc)) == 1;
+            default: return false;
+        }
     }
 
+    /**
+     * Checks movement, capture restrictions and the en passant target for a
+     * candidate source square. The caller checks whose turn it is, king safety,
+     * castling and the promotion piece.
+     *
+     * @param p the position before the proposed move
+     * @param fr source row, with zero at rank 8
+     * @param fc source column, with zero at file a
+     * @param tr destination row
+     * @param tc destination column
+     * @return true if the piece's movement and the occupied squares permit the move
+     */
     static boolean canMove(Position p, int fr, int fc, int tr, int tc) {
         char pc = p.b[fr][fc];
         char target = p.b[tr][tc];
@@ -111,6 +196,16 @@ public class ChessReplay extends Application {
         return false;
     }
 
+    /**
+     * Tests attacks on a square using pawn capture directions and the movement
+     * geometry of other pieces. This includes attacks from pinned pieces.
+     *
+     * @param b the board in {@link Position} coordinates
+     * @param r row of the square to test
+     * @param c column of the square to test
+     * @param byWhite true to check for attacks by White, false for Black
+     * @return true if a piece of the specified side attacks the square
+     */
     static boolean attacked(char[][] b, int r, int c, boolean byWhite) {
         for (int fr = 0; fr < 8; fr++)
             for (int fc = 0; fc < 8; fc++) {
@@ -125,6 +220,13 @@ public class ChessReplay extends Application {
         return false;
     }
 
+    /**
+     * Locates a king and checks for attacks by its opponent.
+     *
+     * @param p the current or tentative position
+     * @param white true for the White king, false for the Black king
+     * @return true if the specified king is present and under attack
+     */
     static boolean inCheck(Position p, boolean white) {
         char k = white ? 'K' : 'k';
         for (int r = 0; r < 8; r++)
@@ -133,6 +235,20 @@ public class ChessReplay extends Application {
         return false;
     }
 
+    /**
+     * Applies a candidate move to a copy, including rook movement during
+     * castling, en passant captures and promotion. Updates castling rights,
+     * the en passant target and the side to move. Callers may inspect the
+     * result for check before accepting the move.
+     *
+     * @param p the position to leave intact
+     * @param fr source row, with zero at rank 8
+     * @param fc source column, with zero at file a
+     * @param tr destination row
+     * @param tc destination column
+     * @param promo promotion piece code or zero for an ordinary move
+     * @return the position after the candidate move
+     */
     static Position makeMove(Position p, int fr, int fc, int tr, int tc, char promo) {
         Position n = p.copy();
         char pc = n.b[fr][fc];
@@ -163,15 +279,46 @@ public class ChessReplay extends Application {
     }
 
     // ================= PGN =================
+    /**
+     * Replay data indexed by half-move. Each move at index {@code i} leads
+     * from position {@code i} to position {@code i + 1}.
+     */
     static class Game {
+        /** Decoded PGN tags, including the result from movetext if its tag was absent. */
         Map<String, String> headers = new LinkedHashMap<>();
+        /** The initial board followed by an independent position after each half-move. */
         List<Position> positions = new ArrayList<>();
+        /** Main-line SAN tokens in display order, retaining their original suffixes. */
         List<String> sans = new ArrayList<>();
+        /**
+         * Resolved moves in the same order as {@link #sans}. Each array stores
+         * source row, source column, destination row, destination column and
+         * promotion character code, with zero for no promotion.
+         */
         List<int[]> moves = new ArrayList<>(); // {fr, fc, tr, tc, promo}
+
+        /** Starts with no moves or positions. The reader adds the starting board first. */
+        Game() { }
     }
 
+    /**
+     * Captures piece, optional source file and rank, capture marker, destination
+     * and promotion from a move stripped of suffixes. Castling is handled separately.
+     */
     static final Pattern SAN = Pattern.compile("^([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=([QRBN]))?$");
 
+    /**
+     * Validates the PGN structure, extracts the main line and resolves at most
+     * 10,000 half-moves from the standard initial position. A record containing
+     * only a termination marker yields just the initial position.
+     *
+     * @param text the notation for one game
+     * @return complete replay data with one more position than moves
+     * @throws IllegalArgumentException for absent or invalid notation, a FEN or
+     *         custom setup, an unsupported variant, an illegal or ambiguous
+     *         main-line move, or a game exceeding the replay limit
+     * @see PgnGame#parse(String)
+     */
     static Game parsePgn(String text) {
         text = PgnGame.parse(text).text();
         if (text.isEmpty()) throw new IllegalArgumentException("No recorded moves are available for this game.");
@@ -202,17 +349,35 @@ public class ChessReplay extends Application {
         return g;
     }
 
-    /** Reads already validated PGN without treating tags/results inside comments as game data. */
+    /**
+     * Extracts headers and main-line SAN tokens after {@link PgnGame} has
+     * validated delimiter pairs, escapes and variation nesting.
+     */
     private static final class MainlineReader {
+        /** Normalized, structurally validated game text. */
         private final String text;
+        /** Destination for unescaped tag values and the result marker. */
         private final Map<String, String> headers;
+        /** Index of the next unread PGN character. */
         private int offset;
 
+        /**
+         * Starts a single scan of the supplied notation.
+         *
+         * @param text the validated PGN returned by {@link PgnGame#parse(String)}
+         * @param headers map to populate with tag pairs and the game result
+         */
         MainlineReader(String text, Map<String, String> headers) {
             this.text = text;
             this.headers = headers;
         }
 
+        /**
+         * Populates headers, skips nested alternatives and collects moves up to
+         * the main-line result marker.
+         *
+         * @return SAN tokens in order, without move numbers, comments or numeric annotations
+         */
         List<String> read() {
             List<String> moves = new ArrayList<>();
             int depth = 0;
@@ -245,6 +410,7 @@ public class ChessReplay extends Application {
             return moves;
         }
 
+        /** Reads one validated tag pair, unescapes its value and advances past its closing bracket. */
         private void readHeader() {
             offset++;
             skipTrivia();
@@ -265,6 +431,7 @@ public class ChessReplay extends Application {
             headers.put(name, value.toString());
         }
 
+        /** Advances past whitespace, comments and percent escape lines before reading a token. */
         private void skipTrivia() {
             while (offset < text.length()) {
                 char c = text.charAt(offset);
@@ -278,6 +445,18 @@ public class ChessReplay extends Application {
         }
     }
 
+    /**
+     * Resolves SAN to a unique move for the side to play. Candidate sources
+     * must match the capture marker and any file or rank qualifier and leave
+     * the moving king safe. Castling also requires the appropriate rights,
+     * rook, clear path and safe king squares.
+     *
+     * @param p the position before the move
+     * @param san one move without check, mate or annotation suffixes, using the letter O for castling
+     * @return source row and column, destination row and column, and the promotion
+     *         character code (zero for no promotion), or {@code null} if resolution fails
+     * @see Game#moves
+     */
     static int[] findMove(Position p, String san) {
         boolean white = p.whiteToMove;
         if (san.equals("O-O") || san.equals("O-O-O")) {
@@ -305,7 +484,7 @@ public class ChessReplay extends Application {
         int tc = m.group(5).charAt(0) - 'a';
         int tr = 8 - (m.group(5).charAt(1) - '0');
         char promo = m.group(6) == null ? 0 : m.group(6).charAt(0);
-        if (type != 'P' && promo != 0 || type == 'P' && ((tr == 0 || tr == 7) == (promo == 0))) return null;
+        if (type != 'P' && promo != 0 || type == 'P' && ((tr == 0 || tr == 7) != (promo != 0))) return null;
         int[] found = null;
 
         for (int r = 0; r < 8; r++)
@@ -325,10 +504,19 @@ public class ChessReplay extends Application {
     }
 
     // ================= Scalable board =================
-    /** Square board that fills available space; cells carry userData = {displayRow, displayCol}. */
+    /**
+     * Centers a square board within the available area. Every cell carries
+     * its display row and column as an {@code int[]} in the node's user data.
+     * Flipping the board changes these display coordinates only.
+     */
     static class BoardPane extends Pane {
+        /** Creates the empty pane whose squares are populated when a position is rendered. */
+        BoardPane() { }
+
+        /** User data identifying rank and file labels so they scale separately from pieces. */
         static final String COORD = "coord";
 
+        /** Places the 64 cells and scales the coordinate labels and piece badges to the cell size. */
         @Override
         protected void layoutChildren() {
             double size = Math.min(getWidth(), getHeight());
@@ -352,28 +540,52 @@ public class ChessReplay extends Application {
     }
 
     // ================= UI =================
+    /** Base colors of light and dark board squares, respectively. */
     static final Color LIGHT = Color.web("#eeeed2"), DARK = Color.web("#769656");
+    /** Light and dark square colors used to highlight the most recent move. */
     static final Color HILITE_L = Color.web("#f7f769"), HILITE_D = Color.web("#bbcb2b");
 
+    /** Current replay, initialized with a starting position when the window is built. */
     Game game = new Game();
+    /** Number of half-moves displayed, with zero denoting the initial position. */
     int index = 0;
+    /** Whether to rotate the display so Black's home rank is at the bottom. */
     boolean flipped = false;
+    /** Suppresses selection callbacks while rendering or replacing the move list. */
     boolean updatingList = false;
 
+    /** Board whose children represent the squares of the displayed position. */
     final BoardPane board = new BoardPane();
+    /** Selectable SAN rows, each corresponding to the position after one half-move. */
     final ListView<String> moveList = new ListView<>();
+    /** Heading derived from the selected tournament match or imported player tags. */
     final Label title = new Label("Open a PGN file to begin");
+    /** Event, date and result metadata for the displayed main line. */
     final Label subtitle = new Label();
+    /** Position counter, most recent move or an explanation of a failed import. */
     final Label status = new Label();
+    /** Playback toggle that starts from the beginning when pressed at the end of a game. */
     final ToggleButton playBtn = new ToggleButton("Play");
+    /** Advances one half-move per second until playback stops or the window is hidden. */
     Timeline autoplay;
+    /** Replay window that owns the standalone file chooser. */
     Stage stage;
+    /** Tournament-provided heading, or {@code null} when importing a standalone game. */
     String savedTitle;
 
     /**
-     * Opens a read-only replay of stored notation. Invalid games fail before a window is opened.
+     * Opens a separate replay window for a saved match on the JavaFX application
+     * thread. The entire main line is resolved before a window is created.
+     * File and clipboard import controls are omitted in this mode.
+     *
+     * @param owner parent window, or {@code null} to open an unowned window
+     * @param title heading supplied by the tournament view
+     * @param pgn the selected game's saved notation
+     * @return the visible replay window, initially showing the starting position
+     * @throws IllegalArgumentException if the record cannot be replayed by {@link #parsePgn(String)}
+     * @throws IllegalStateException if the window is created outside the JavaFX application thread
      */
-    public static void openSavedGame(Window owner, String title, String pgn) {
+    public static Stage openSavedGame(Window owner, String title, String pgn) {
         Game parsed = parsePgn(pgn);
         ChessReplay replay = new ChessReplay();
         replay.savedTitle = title;
@@ -382,13 +594,26 @@ public class ChessReplay extends Application {
         replay.buildWindow(window, false);
         replay.showGame(parsed);
         window.setTitle(title + " — Replay");
+        return window;
     }
 
+    /**
+     * Starts the standalone viewer with file and clipboard imports enabled.
+     *
+     * @param stage the primary window supplied by JavaFX
+     */
     @Override
     public void start(Stage stage) {
         buildWindow(stage, true);
     }
 
+    /**
+     * Builds and shows the board, move list, keyboard navigation and playback
+     * controls. Hiding the window stops its playback timer.
+     *
+     * @param stage the window to initialize
+     * @param allowImport true to include file and clipboard controls
+     */
     private void buildWindow(Stage stage, boolean allowImport) {
         this.stage = stage;
         game.positions.add(Position.initial());
@@ -515,6 +740,12 @@ public class ChessReplay extends Application {
         render();
     }
 
+    /**
+     * Prompts for a UTF-8 game in standalone mode. Rejects files larger than
+     * four bytes per allowed input character before reading them. Cancellation
+     * leaves the board intact and read errors appear in the status label.
+     * @see PgnGame#MAX_LENGTH
+     */
     void openFile() {
         FileChooser fc = new FileChooser();
         fc.getExtensionFilters().addAll(
@@ -532,6 +763,12 @@ public class ChessReplay extends Application {
         }
     }
 
+    /**
+     * Stops autoplay and attempts to replace the current game. An invalid import
+     * leaves the previous game in place and displays the error.
+     *
+     * @param text notation supplied by a file or the clipboard
+     */
     void loadPgn(String text) {
         playBtn.setSelected(false);
         try {
@@ -541,6 +778,12 @@ public class ChessReplay extends Application {
         }
     }
 
+    /**
+     * Installs a parsed game, rebuilds the numbered move list and displays the
+     * starting position with tournament or PGN header information.
+     *
+     * @param parsed the fully resolved game to display
+     */
     private void showGame(Game parsed) {
         game = parsed;
         index = 0;
@@ -559,11 +802,21 @@ public class ChessReplay extends Application {
         render();
     }
 
+    /**
+     * Displays the requested half-move, clamped to the available positions.
+     *
+     * @param i number of half-moves to apply, starting at zero
+     */
     void goTo(int i) {
         index = Math.max(0, Math.min(i, game.positions.size() - 1));
         render();
     }
 
+    /**
+     * Redraws the current position with the selected orientation and highlights
+     * the move's origin and destination. Synchronizes selection in the move
+     * list without triggering another navigation event.
+     */
     void render() {
         Position p = game.positions.get(index);
         int[] lm = index > 0 ? game.moves.get(index - 1) : null;
@@ -603,6 +856,14 @@ public class ChessReplay extends Application {
         updatingList = false;
     }
 
+    /**
+     * Builds a small rank or file label for an edge square.
+     *
+     * @param text the rank number or file letter
+     * @param color foreground color contrasting with the square
+     * @param pos corner alignment inside the cell
+     * @return a label marked for coordinate sizing by {@link BoardPane}
+     */
     Label coordLabel(String text, Color color, Pos pos) {
         Label l = new Label(text);
         l.setTextFill(color);
@@ -614,6 +875,12 @@ public class ChessReplay extends Application {
     }
 
     // Stand-in for piece models: replace this with an ImageView later.
+    /**
+     * Builds a named piece badge whose background identifies the side.
+     *
+     * @param pc a nonempty piece code from {@link Position#b}
+     * @return a label for the piece at the current board scale
+     */
     Label piece(char pc) {
         boolean white = isWhite(pc);
         String name = switch (Character.toUpperCase(pc)) {
@@ -634,4 +901,10 @@ public class ChessReplay extends Application {
         return l;
     }
 
+    /**
+     * Launches the standalone JavaFX viewer. Tournament screens use
+     * {@link #openSavedGame(Window, String, String)} within the running app.
+     *
+     * @param args command-line arguments forwarded to JavaFX
+     */
     public static void main(String[] args) { launch(args); }}

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess Tournament Manager · Javadoc</title>
+<style>
+:root{--ink:#202e2c;--green:#135849;--light:#e5f2eb;--line:#dbe3df;--muted:#586b66;--paper:#f5f8f6;--nav:302px}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:16px/1.6 system-ui,"Segoe UI",sans-serif;background:white}
+a{color:var(--green);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #b9842f;outline-offset:2px}
+aside{position:fixed;inset:0 auto 0 0;width:var(--nav);background:var(--paper);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:12px;color:var(--ink);font-weight:650;text-decoration:none;line-height:1.3;padding:26px 22px 18px}
+.brand svg{width:39px;height:39px;flex:none}
+.brand small,.eyebrow,nav h2{display:block;font:700 11px/1.4 system-ui,sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+.brand small{margin-top:4px}
+input,select{border:1px solid #b8cbc2;border-radius:7px;padding:11px 12px;color:var(--ink);background:white;font:14px system-ui}
+input{margin:0 18px 14px;width:calc(100% - 36px)}
+nav{overflow:auto;padding:0 12px 25px;scrollbar-width:thin}
+nav h2{margin:22px 10px 6px}
+nav a{display:block;font:14px/1.45 system-ui;text-decoration:none;padding:7px 10px;border-radius:5px;overflow-wrap:anywhere;color:#314944}
+nav a:hover{background:#eaf1ed}
+nav a[aria-current]{font-weight:650;background:#dbece3;color:#0e493b}
+#matches>p{color:var(--muted);font-size:14px;margin:10px}
+#matches small{display:block;color:var(--muted)}
+main{margin-left:var(--nav);padding:0 clamp(26px,5vw,90px) 80px}
+article{max-width:930px;margin:0 auto;padding-top:48px;overflow-wrap:anywhere}
+article+article{border-top:1px solid var(--line);margin-top:40px}
+.enhanced article+article{border:0;margin-top:0}
+[hidden]{display:none!important}
+h1,h2,h3{line-height:1.2;letter-spacing:-.02em}
+h1{font:600 clamp(30px,3.3vw,46px)/1.12 Georgia,serif;letter-spacing:-.035em;margin:10px 0 22px;color:#103e34}
+h2{font-size:22px;margin:36px 0 14px}
+h3{font-size:18px;margin:0 0 12px}
+h3 a{color:inherit;text-decoration:none}
+h3 a:hover::after{content:"  #";color:var(--green)}
+p{margin:12px 0}
+.eyebrow{color:var(--green)}
+#package-summary h1{max-width:17em}
+#package-summary .block{max-width:78ch}
+#package-summary .block>h2{padding-top:22px;border-top:1px solid var(--line);margin-top:26px}
+#package-summary .module-description{border-left:3px solid #a3c6b8;padding-left:16px;color:var(--muted)}
+code,.type-signature,.member-signature{font: .92em/1.6 "Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}
+code{color:#185648}
+.member-signature,.type-signature{background:var(--paper);border:1px solid var(--line);padding:13px 16px;border-radius:7px;margin:0 0 15px;color:#23473e}
+.type-signature{background:var(--light);border-color:#c9e3d6}
+.element-name{font-weight:700;color:#17362f}
+.detail{padding:24px 0;border-top:1px solid var(--line);scroll-margin-top:10px}
+.detail:target{border-top:3px solid var(--green)}
+.detail:target h3::before{content:attr(data-owner);display:block;font:500 14px/1.6 system-ui;color:var(--muted);margin-bottom:4px}
+dl{margin:14px 0;font-size:15px}
+dt{font-weight:650;margin:8px 0 2px}
+dd{margin:3px 0 3px 18px}
+hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+ul{padding-left:22px}
+.summary-table{display:grid;grid-template-columns:repeat(3,1fr);font-size:14px;gap:1px;background:var(--line)}
+.summary-table>div{padding:8px;background:var(--paper)}
+.table-header,.caption{font-weight:600}
+.block-list{list-style:none;padding:0}
+.block-list>li{margin-bottom:18px}
+select{max-width:100%;margin:0 0 18px}
+#menu{display:none}
+@media(max-width:760px){
+aside{position:static;width:auto;border:0;border-bottom:1px solid var(--line)}
+.brand{padding:15px 18px}
+main{margin:0;padding:0 20px 50px}
+article{padding-top:28px}
+article h1{font-size:clamp(24px,6.6vw,30px);text-wrap:balance}
+nav{max-height:36vh}
+.enhanced #menu{display:block;position:absolute;right:18px;top:19px;padding:7px 10px;border:1px solid var(--line);background:white;color:var(--green);border-radius:6px;font-weight:600}
+.enhanced aside:not(.open) nav{display:none}
+.brand{max-width:calc(100% - 76px)}
+}
+@media print{aside,select{display:none}main{margin:0;padding:0}.detail{break-inside:avoid}article{padding-top:10px}}
+</style>
+</head>
+<body>
+<aside>
+<a class="brand" href="#package-summary">
+<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#155344"/><path fill="#fff" d="M10 8h5v5h3V8h4v5h3V8h5v9l-4 3 1 7H13l1-7-4-3zM11 29h18v3H11z"/></svg>
+<span>Tournament Manager<small>Java reference</small></span></a>
+<button id="menu" aria-controls="navigation" aria-expanded="false">Index</button>
+<input id="query" type="search" aria-label="Search types and members" placeholder="Search types and members" autocomplete="off">
+<nav id="navigation" aria-label="Documentation">
+<div id="index">
+<a href="#package-summary">Overview</a>
+<!-- TYPE LINKS -->
+</div>
+<div id="matches" hidden></div>
+</nav>
+</aside>
+<main>
+<!-- API PAGES -->
+</main>
+<script>
+const get = id => document.getElementById(id);
+const pages = [...document.querySelectorAll('article')];
+const sidebar = document.querySelector('aside');
+const index = get('index'), results = get('matches'), query = get('query');
+const typeLinks = [...index.querySelectorAll('a[data-group]')];
+for (const group of ['Application','Nested types','Tests','Appendices']) {
+  const title = document.createElement('h2');
+  title.textContent = group;
+  index.append(title, ...typeLinks.filter(a => a.dataset.group === group));
+}
+const entries = [];
+for (const page of pages) {
+  const type = page.querySelector('h1').textContent;
+  entries.push({label:type, id:page.id, owner:''});
+  const jump = document.createElement('select');
+  jump.setAttribute('aria-label','Jump to a member of '+type);
+  jump.add(new Option('Jump to a member…',''));
+  for (const section of page.querySelectorAll('.detail')) {
+    const heading = section.querySelector('h3');
+    if (!heading) continue;
+    const name = heading.textContent;
+    heading.dataset.owner = type;
+    const signature = section.id.split('--')[1].replace('<init>',name).replace(/(?:[a-z][\w]*\.)+/g,'');
+    const a = document.createElement('a');
+    a.href = '#'+encodeURIComponent(section.id);
+    a.textContent = name;
+    heading.replaceChildren(a);
+    jump.add(new Option(signature, section.id));
+    entries.push({label:signature, id:section.id, owner:type});
+  }
+  if (jump.length>1) {
+    jump.onchange = () => { if (jump.value) location.hash = encodeURIComponent(jump.value); jump.selectedIndex=0; };
+    page.querySelector('h1').after(jump);
+  }
+}
+function showPage() {
+  let target = get('package-summary');
+  if (location.hash) {
+    try {
+      const anchor = get(decodeURIComponent(location.hash.slice(1)));
+      if (anchor?.closest('article')) target = anchor;
+    } catch { /* A malformed fragment leaves the overview selected. */ }
+  }
+  const page = target.closest('article');
+  for (const p of pages) p.hidden = p !== page;
+  for (const link of index.querySelectorAll('a')) {
+    if (link.hash === '#'+page.id) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  document.title = page.querySelector('h1').textContent+' · Javadoc';
+  if (window.innerWidth > 760) index.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+  if (page === target) window.scrollTo(0,0);
+  else target.scrollIntoView();
+}
+function search() {
+  const term = query.value.trim().toLowerCase();
+  index.hidden = !!term;
+  results.hidden = !term;
+  results.replaceChildren();
+  get('navigation').scrollTop = 0;
+  if (!term) return;
+  const hits = entries.filter(e => (e.owner+'.'+e.label).toLowerCase().includes(term));
+  const status = document.createElement('p');
+  status.textContent = hits.length ? hits.length+' match'+(hits.length===1?'':'es') : 'No matching types or members.';
+  results.append(status);
+  for (const hit of hits) {
+    const link=document.createElement('a');
+    link.href='#'+encodeURIComponent(hit.id);
+    link.textContent=hit.label;
+    if(hit.owner) {
+      const owner=document.createElement('small');
+      owner.textContent=hit.owner;
+      link.append(owner);
+    }
+    results.append(link);
+  }
+}
+function showIndex(open) {
+  sidebar.classList.toggle('open',open);
+  get('menu').setAttribute('aria-expanded',String(open));
+}
+get('menu').onclick=()=>showIndex(!sidebar.classList.contains('open'));
+query.onfocus=()=>showIndex(true);
+query.oninput=()=>{showIndex(true);search()};
+query.onkeydown=e=>{if(e.key==='Enter' && query.value.trim()) results.querySelector('a')?.click()};
+sidebar.addEventListener('click',e=>{
+  if(e.target.closest('a')) {query.value='';search();showIndex(false)}
+});
+window.addEventListener('hashchange',showPage);
+document.body.classList.add('enhanced');
+showPage();
+</script>
+</body>
+</html>

@@ -14,14 +14,32 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+/**
+ * Stores player registrations in SQLite. Each operation opens its own connection.
+ * {@link TournamentRepository#start(String, TournamentFormat, int)} copies registrations
+ * from the same database when starting an event.
+ */
 public class PlayerRepository {
+    /** Absolute database location shared with the tournament repository. */
     private final Path databasePath;
 
+    /**
+     * Resolves the database path now and defers opening the file until the first operation.
+     *
+     * @param databasePath path of the SQLite database
+     * @throws NullPointerException if the path is null
+     */
     public PlayerRepository(Path databasePath) {
         this.databasePath = Objects.requireNonNull(databasePath, "databasePath")
                 .toAbsolutePath().normalize();
     }
 
+    /**
+     * Reads the current registration list in insertion order.
+     *
+     * @return a new list, empty if no players have registered
+     * @throws SQLException if the registration database cannot be initialized or read
+     */
     public List<Player> findAll() throws SQLException {
         List<Player> players = new ArrayList<>();
         try (Connection connection = openConnection();
@@ -35,6 +53,18 @@ public class PlayerRepository {
         return players;
     }
 
+    /**
+     * Registers one player after stripping outer whitespace from both fields.
+     * The database enforces uniqueness on the username lowercased with
+     * {@link Locale#ROOT}, including when registrations are submitted concurrently.
+     *
+     * @param fullName name to display in rosters and standings
+     * @param username identifier to use for tournament entries
+     * @return the stored player with the original capitalization
+     * @throws IllegalArgumentException if either field is null or blank
+     * @throws DuplicateUsernameException if the normalized identifier is taken
+     * @throws SQLException if the database cannot be initialized or updated
+     */
     public Player register(String fullName, String username) throws SQLException {
         String cleanedName = requireNonBlank(fullName, "Full name");
         String cleanedUsername = requireNonBlank(username, "Username");
@@ -56,6 +86,14 @@ public class PlayerRepository {
         return new Player(cleanedName, cleanedUsername);
     }
 
+    /**
+     * Validates a required registration field and removes its outer whitespace.
+     *
+     * @param value submitted text
+     * @param fieldName display label to include in the validation message
+     * @return the stripped value
+     * @throws IllegalArgumentException if the value is null or blank
+     */
     private static String requireNonBlank(String value, String fieldName) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(fieldName + " is required.");
@@ -63,6 +101,12 @@ public class PlayerRepository {
         return value.strip();
     }
 
+    /**
+     * Creates the database directory and registration table if necessary.
+     *
+     * @return an initialized connection that the caller must close
+     * @throws SQLException if the directory, database or table cannot be prepared
+     */
     private Connection openConnection() throws SQLException {
         try {
             Files.createDirectories(databasePath.getParent());

@@ -18,6 +18,28 @@ From the repository root, check the JDK Maven is using and launch the app:
 On macOS/Linux, use `./mvnw clean javafx:run`. Maven and dependencies are
 downloaded on the first run.
 
+## Java documentation
+
+Open [javadoc.html](javadoc.html) from your checkout in a browser. This single
+file works offline. Search for a type or member such as
+`TournamentRepository.saveGame`, or start with the package overview to see
+how registration, pairing, scoring and replay fit together. The reference
+includes private helpers and tests.
+
+To refresh the reference, set `JAVA_HOME` to JDK 18 and run these commands
+from the repository root in PowerShell 7 on Windows.
+
+```powershell
+.\mvnw.cmd clean test
+.\tools\New-Javadoc.ps1
+```
+
+The script reads the dependency paths from Maven's test reports and runs the
+JDK 18 Javadoc tool with all documentation checks enabled. It writes the standard
+pages under `target/javadoc/index.html` and rebuilds the standalone
+`javadoc.html` at the repository root. Commit the updated standalone file
+alongside documentation changes.
+
 ## Register players
 
 1. On the prototype login screen, enter any nonempty username and password and
