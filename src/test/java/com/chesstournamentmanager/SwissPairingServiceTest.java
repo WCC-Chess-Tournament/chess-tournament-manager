@@ -81,8 +81,9 @@ class SwissPairingServiceTest {
         var pairs = SwissPairingService.pair(players, List.of(match("b", "c")), 2);
 
         assertEquals(Set.of(Set.of("a", "c")), opponents(pairs));
-        assertEquals("b", pairs.getLast().whiteUsername());
-        assertNull(pairs.getLast().blackUsername());
+        var bye = pairs.get(pairs.size() - 1);
+        assertEquals("b", bye.whiteUsername());
+        assertNull(bye.blackUsername());
         assertCoversOnce(players, pairs);
     }
 
@@ -93,8 +94,9 @@ class SwissPairingServiceTest {
 
         var pairs = SwissPairingService.pair(players, List.of(previousBye), 2);
 
-        assertEquals("b", pairs.getLast().whiteUsername());
-        assertNull(pairs.getLast().blackUsername());
+        var bye = pairs.get(pairs.size() - 1);
+        assertEquals("b", bye.whiteUsername());
+        assertNull(bye.blackUsername());
     }
 
     @Test
@@ -114,7 +116,7 @@ class SwissPairingServiceTest {
 
         var pairs = SwissPairingService.pair(players, List.of(), 3);
 
-        assertEquals(new SwissPairingService.Pairing("b", "a"), pairs.getFirst());
+        assertEquals(new SwissPairingService.Pairing("b", "a"), pairs.get(0));
     }
 
     @Test
