@@ -39,6 +39,8 @@ public class TournamentBrowserView {
     private final TableView<TournamentBrowserData.PlayerGame> history = new TableView<>();
     private final Button replay = new Button("Replay game");
     private final Button viewPgn = new Button("View PGN");
+    private final Button exportPgn = new Button("Export PGN…");
+    private final PgnExportDialog exporter = new PgnExportDialog(PgnExportDialog::chooseFile);
     private final Button opponentProfile = new Button("Opponent profile");
     private final Label replayHelp = new Label("Select a past game to see its recorded moves.");
     private TournamentBrowserData data;
@@ -176,13 +178,19 @@ public class TournamentBrowserView {
         replay.setOnAction(event -> replaySelectedGame());
         viewPgn.setId("profile-view-pgn");
         viewPgn.setOnAction(event -> showRecordedPgn());
+        exportPgn.setId("profile-export");
+        exportPgn.disableProperty().bind(viewPgn.disableProperty().or(exporter.savingProperty()));
+        exportPgn.setOnAction(event -> {
+            var row = history.getSelectionModel().getSelectedItem();
+            if (row != null) exporter.export(root.getScene().getWindow(), row.game(), this::message);
+        });
         opponentProfile.setId("profile-opponent");
         opponentProfile.setOnAction(event -> showPlayer(history.getSelectionModel().getSelectedItem().opponent().username()));
         replayHelp.setId("profile-replay-help");
         replayHelp.setWrapText(true);
         replayHelp.getStyleClass().add("muted-text");
         selectHistory(null);
-        FlowPane actions = new FlowPane(10, 8, replay, viewPgn, opponentProfile);
+        FlowPane actions = new FlowPane(10, 8, replay, viewPgn, exportPgn, opponentProfile);
         VBox details = new VBox(10, profileName, profileStats, help("Past results · all tournaments"), history, actions, replayHelp);
         details.setMinWidth(400);
         VBox.setVgrow(history, Priority.ALWAYS);
@@ -307,13 +315,13 @@ public class TournamentBrowserView {
     }
 
     private void selectHistory(TournamentBrowserData.PlayerGame row) {
-        boolean hasPgn = row != null && row.game().match().result() != MatchResult.BYE && !row.game().match().pgn().isBlank();
+        boolean hasPgn = row != null && row.game().hasPgn();
         replay.setDisable(!hasPgn);
         viewPgn.setDisable(!hasPgn);
         opponentProfile.setDisable(row == null || row.opponent() == null);
         replayHelp.setText(row == null ? "Select a past game to see its recorded moves."
                 : row.opponent() == null ? "A bye awards a point without a game."
-                : hasPgn ? "Replay the saved main line, or view and copy the original PGN."
+                : hasPgn ? "Replay the main line, view the notation or export the saved PGN."
                 : "No PGN was recorded for this game. Its result still counts in the scoreboard.");
     }
 
@@ -321,7 +329,7 @@ public class TournamentBrowserView {
         var row = history.getSelectionModel().getSelectedItem();
         if (row == null || replay.isDisabled()) return;
         try {
-            ChessReplay.openSavedGame(root.getScene().getWindow(), gameTitle(row), row.game().match().pgn());
+            ChessReplay.openSavedGame(root.getScene().getWindow(), row.game().title(), row.game().match().pgn());
             message("Opened saved game replay.", false);
         } catch (IllegalArgumentException exception) {
             message("Cannot replay this game: " + exception.getMessage() + " The result is unchanged; View PGN shows the saved record.", true);
@@ -333,7 +341,7 @@ public class TournamentBrowserView {
         if (row == null || viewPgn.isDisabled()) return;
         Dialog<Void> dialog = new Dialog<>();
         dialog.setTitle("Recorded PGN");
-        dialog.setHeaderText(gameTitle(row));
+        dialog.setHeaderText(row.game().title());
         dialog.initOwner(root.getScene().getWindow());
         TextArea notation = new TextArea(row.game().match().pgn());
         notation.setEditable(false);
@@ -343,11 +351,6 @@ public class TournamentBrowserView {
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
         dialog.setResizable(true);
         dialog.show();
-    }
-
-    private static String gameTitle(TournamentBrowserData.PlayerGame row) {
-        return row.game().white().username() + " vs " + row.game().black().username()
-                + " · " + row.game().tournament().name() + " · " + row.game().match().result();
     }
 
     private void message(String text, boolean error) {
