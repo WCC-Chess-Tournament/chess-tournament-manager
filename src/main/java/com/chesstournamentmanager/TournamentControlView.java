@@ -16,10 +16,7 @@ import javafx.stage.FileChooser;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -58,7 +55,7 @@ public class TournamentControlView {
     private final TableView<Standing> standings = new TableView<>();
     private final HBox roundRobinControls = new HBox(12);
     private final HBox swissControls = new HBox(12);
-    private TitledPane setup;
+    private final TitledPane setup;
     private TournamentSnapshot snapshot;
     private boolean updating;
 
@@ -68,8 +65,8 @@ public class TournamentControlView {
         this.players = players;
         this.tournaments = tournaments;
         content.getStyleClass().add("registration-screen");
-        content.getStylesheets().add(getClass().getResource("player-registration.css").toExternalForm());
-        content.getStylesheets().add(getClass().getResource("tournament-control.css").toExternalForm());
+        content.getStylesheets().add(Objects.requireNonNull(getClass().getResource("player-registration.css")).toExternalForm());
+        content.getStylesheets().add(Objects.requireNonNull(getClass().getResource("tournament-control.css")).toExternalForm());
         root.setFitToWidth(true);
         root.setId("tournament-control");
 
@@ -513,9 +510,9 @@ public class TournamentControlView {
                 || match.roundNumber() == snapshot.tournament().currentRound());
         editableMatch.set(editable);
         hasGame.set(match != null && match.blackUsername() != null);
-        GameDraft draft = hasGame.get() ? drafts.get(match.id()) : null;
-        resultChoice.setValue(hasGame.get() ? (editable && draft != null ? draft.result() : match.result()) : null);
-        pgn.setText(hasGame.get() ? (draft == null ? match.pgn() : draft.pgn()) : "");
+        GameDraft draft = hasGame.get() ? drafts.get(Objects.requireNonNull(match).id()) : null;
+        resultChoice.setValue(hasGame.get() ? (editable && draft != null ? draft.result() : Objects.requireNonNull(match).result()) : null);
+        pgn.setText(hasGame.get() ? (draft == null ? Objects.requireNonNull(match).pgn() : draft.pgn()) : "");
         pgnStatus.setText(!hasGame.get() ? "Select a game to view or enter recorded moves."
                 : editable ? "Moves are optional. A result alone is enough to update the scoreboard."
                 : "The earlier Swiss result is locked. You can still save recorded moves without changing it.");

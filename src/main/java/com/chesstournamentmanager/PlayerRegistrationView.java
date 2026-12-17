@@ -19,6 +19,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
@@ -43,7 +44,7 @@ public class PlayerRegistrationView {
         this.session = session;
         this.repository = repository;
         root.getStyleClass().add("registration-screen");
-        root.getStylesheets().add(getClass().getResource("player-registration.css").toExternalForm());
+        root.getStylesheets().add(Objects.requireNonNull(getClass().getResource("player-registration.css")).toExternalForm());
 
         Label title = new Label("Player registration");
         title.getStyleClass().add("screen-title");

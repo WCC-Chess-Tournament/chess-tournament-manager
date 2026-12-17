@@ -12,7 +12,6 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.Clipboard;
-import javafx.scene.input.KeyCode;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -82,14 +81,14 @@ public class ChessReplay extends Application {
     static boolean reach(char[][] b, char type, int fr, int fc, int tr, int tc) {
         int dr = tr - fr, dc = tc - fc;
         if (dr == 0 && dc == 0) return false;
-        switch (type) {
-            case 'N': return (Math.abs(dr) == 1 && Math.abs(dc) == 2) || (Math.abs(dr) == 2 && Math.abs(dc) == 1);
-            case 'B': return Math.abs(dr) == Math.abs(dc) && pathClear(b, fr, fc, tr, tc);
-            case 'R': return (dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
-            case 'Q': return (Math.abs(dr) == Math.abs(dc) || dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
-            case 'K': return Math.max(Math.abs(dr), Math.abs(dc)) == 1;
-            default: return false;
-        }
+        return switch (type) {
+            case 'N' -> (Math.abs(dr) == 1 && Math.abs(dc) == 2) || (Math.abs(dr) == 2 && Math.abs(dc) == 1);
+            case 'B' -> Math.abs(dr) == Math.abs(dc) && pathClear(b, fr, fc, tr, tc);
+            case 'R' -> (dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
+            case 'Q' -> (Math.abs(dr) == Math.abs(dc) || dr == 0 || dc == 0) && pathClear(b, fr, fc, tr, tc);
+            case 'K' -> Math.max(Math.abs(dr), Math.abs(dc)) == 1;
+            default -> false;
+        };
     }
 
     static boolean canMove(Position p, int fr, int fc, int tr, int tc) {
@@ -306,7 +305,7 @@ public class ChessReplay extends Application {
         int tc = m.group(5).charAt(0) - 'a';
         int tr = 8 - (m.group(5).charAt(1) - '0');
         char promo = m.group(6) == null ? 0 : m.group(6).charAt(0);
-        if (type != 'P' && promo != 0 || type == 'P' && ((tr == 0 || tr == 7) != (promo != 0))) return null;
+        if (type != 'P' && promo != 0 || type == 'P' && ((tr == 0 || tr == 7) == (promo == 0))) return null;
         int[] found = null;
 
         for (int r = 0; r < 8; r++)
@@ -371,8 +370,10 @@ public class ChessReplay extends Application {
     Stage stage;
     String savedTitle;
 
-    /** Opens a read-only replay of stored notation. Invalid games fail before a window is opened. */
-    public static Stage openSavedGame(Window owner, String title, String pgn) {
+    /**
+     * Opens a read-only replay of stored notation. Invalid games fail before a window is opened.
+     */
+    public static void openSavedGame(Window owner, String title, String pgn) {
         Game parsed = parsePgn(pgn);
         ChessReplay replay = new ChessReplay();
         replay.savedTitle = title;
@@ -381,7 +382,6 @@ public class ChessReplay extends Application {
         replay.buildWindow(window, false);
         replay.showGame(parsed);
         window.setTitle(title + " — Replay");
-        return window;
     }
 
     @Override

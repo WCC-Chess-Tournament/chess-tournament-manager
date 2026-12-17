@@ -132,7 +132,7 @@ public final class SwissPairingService {
             } else {
                 // Equal colour histories: stable username order, alternating by round.
                 boolean aFirst = a.username().compareTo(b.username()) < 0;
-                boolean aIsWhite = roundNumber % 2 == 1 ? aFirst : !aFirst;
+                boolean aIsWhite = (roundNumber % 2 == 1) == aFirst;
                 result.add(aIsWhite ? new Pairing(a.username(), b.username())
                         : new Pairing(b.username(), a.username()));
             }
